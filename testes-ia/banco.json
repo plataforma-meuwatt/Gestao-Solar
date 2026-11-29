@@ -3374,5 +3374,138 @@
       "manutencao"
     ],
     "origem": "log #722"
+  },
+  {
+    "frase": "Destrave tente 2x",
+    "espera": [
+      "usina_helper_catalogo",
+      "usina_helper"
+    ],
+    "origem": "log #467"
+  },
+  {
+    "frase": "Qual a geração desse SKID hoje de acordo com o SSU? Bate com o valor do Relé? É •••• com o que esse SKID deveria ter produzido?",
+    "espera": [
+      "geracao",
+      "reles"
+    ],
+    "origem": "log #523"
+  },
+  {
+    "frase": "O skid 2 ta em com no rele e?",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #532"
+  },
+  {
+    "frase": "Me enviei o relatorio de geracao de outubro",
+    "espera": [
+      "relatorio_pdf"
+    ],
+    "origem": "log #571"
+  },
+  {
+    "frase": "Leia os outros 5 7SR10 de porto ferreira",
+    "espera": [
+      "usina_helper_catalogo",
+      "usina_helper"
+    ],
+    "origem": "log #612"
+  },
+  {
+    "frase": "[👤 contato compartilhado: Chiquinho Eletricista - Ouro Fino · +55 35 ••••; Djalma - Ouro Fino · +55 35 ••••; Felipe - Ouro Fino · +55 35 ••••; Mizael Ferreira Técnico CEMIG Ouro Fino · +55 35 ••••; Muroni - Ouro Fino · +55 35 ••••; Thiago - Ouro Fino · +55 35 ••••]",
+    "espera": [],
+    "origem": "log #615"
+  },
+  {
+    "frase": "[👤 contato compartilhado: Ryan - Pereiras · +55 15 ••••]",
+    "espera": [],
+    "origem": "log #628"
+  },
+  {
+    "frase": "[👤 contato compartilhado: Marcio Gazotto · +55 16 ••••]",
+    "espera": [],
+    "origem": "log #630"
+  },
+  {
+    "frase": "Tem o projeto de cercamento?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #652"
+  },
+  {
+    "frase": "Vou te passar umas instruções, consegue conferir se já tem na OS 2042 ou então gerar uma ficha?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #681"
+  },
+  {
+    "frase": "Você tem a planta de strings de porto ferreira?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #693"
+  },
+  {
+    "frase": "Limpar os leds dos reles de porto ferreira",
+    "espera": [
+      "usina_helper_catalogo",
+      "usina_helper"
+    ],
+    "origem": "log #701"
+  },
+  {
+    "frase": "As tarefas foram criadas na os 2046?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #711"
+  },
+  {
+    "frase": "entao ok me mostre a string *U1-1S10*",
+    "espera": [
+      "mapa_equipamento"
+    ],
+    "origem": "log #718"
+  },
+  {
+    "frase": "Qual o motivo da parada do inversor 4 de hoje",
+    "espera": [
+      "paradas"
+    ],
+    "origem": "log #760"
+  },
+  {
+    "frase": "Destrave o tracker de ibitinga",
+    "espera": [
+      "usina_helper_catalogo",
+      "usina_helper"
+    ],
+    "origem": "log #765"
+  },
+  {
+    "frase": "Pode verificar o que está travado dos trackers em Ibitinga",
+    "espera": [
+      "usina_helper_catalogo",
+      "usina_helper"
+    ],
+    "origem": "log #767"
+  },
+  {
+    "frase": "me mostre as tensões dos reles de pirapozinho",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #786"
+  },
+  {
+    "frase": "esqueci minha senha",
+    "espera": [
+      "esqueci_a_senha"
+    ],
+    "origem": "log #780"
   }
 ]
