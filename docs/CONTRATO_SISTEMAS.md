@@ -4,7 +4,8 @@ O meuWatt, o meuPlano, o meuGuarda e o TermoVision falam com o GS pelo **servido
 aberta. Código: `bff/app/api/v1/interno_sistemas.py` (e `interno_termovision.py`, o mapa do TermoVision). Testes:
 `tests/test_interno_sistemas.py`, `tests/test_interno_maquina.py`, `tests/test_dados_da_usina.py`,
 `tests/test_interno_termovision.py`. O índice de dispositivos: `interno_dispositivos.py`, `services/dispositivos.py`,
-`tests/test_interno_dispositivos.py`.
+`tests/test_interno_dispositivos.py`. As fichas dos dispositivos: `interno_fichas.py`,
+`services/fichas.py`, e o contrato delas em `CONTRATO_FICHAS.md`.
 
 ## Quem chama e por quem
 
@@ -254,6 +255,101 @@ e `rele_temperatura`; `estação solarimétrica`, `piranometro` e `datalogger`; 
 (candidato: `gateway`). A string, não. A
 sugestão nunca é gravada sem o Salvar da pessoa. O que ela salva cai na mesma coluna (`mp_node_id`), com a mesma
 regra (um nó é uma posição só), e o meuPlano o recebe na leitura dele (`GET …/dispositivos`, o bloco `meuplano`).
+
+## As fichas dos dispositivos (porta da máquina, 30/11/2026)
+
+O passo seguinte do índice de dispositivos (guarda-chuva, fase 6): cada sistema deixa no GS uma **ficha** por
+dispositivo (um JSON pequeno com o que ele sabe: parado desde quando, serviço em andamento, garantia), na rotina que já
+fala com a porta da máquina. O GS guarda a ÚLTIMA de cada sistema e serve todas juntas; não interpreta os fatos. O
+formato da ficha, o que é recusado, as chaves de cada sistema e as obrigações de quem grava e de quem lê estão em
+**[`CONTRATO_FICHAS.md`](CONTRATO_FICHAS.md)**; aqui ficam as rotas e os códigos de resposta. Código:
+`interno_fichas.py`, `empresa_fichas.py`, `services/fichas.py`; testes: `tests/test_fichas_regras.py`,
+`tests/test_interno_fichas.py`, `tests/test_empresa_fichas.py`.
+
+- **Quem chama:** o servidor do sistema, com `X-Sistema` + `X-Chave-Interna` (sem pessoa), como no índice. Chave errada:
+  **401** "Chave inválida.". meuGuarda: **403** "Este sistema usa as usinas do GS: não tem usina ligada a ele.". Grava
+  quem está em `FICHAS_SISTEMAS` (o padrão: meuWatt e meuPlano); o outro, **403** "As fichas ainda não recebem do
+  TermoVision.". Leem os três (meuWatt, meuPlano, TermoVision), grave ou não.
+- **As duas chaves de ligar, as duas falsas de nascença:** `FICHAS_GRAVAR` (os dois `PUT`) e `FICHAS_LER` (os dois
+  `GET` da máquina e a leitura da equipe). Desligado: **503** "As fichas ainda não estão ligadas." na porta da máquina
+  e **404** "Não encontrado" na da equipe, sem tocar tabela nenhuma. Os tetos: `FICHAS_TETO_LOTE` (500 fichas por
+  pedido) e `FICHAS_TETO_CORPO` (3 000 000 bytes).
+- **A ficha não gravada não mexe no índice.** Estas rotas não dividem código, tabela escrita nem trava com as do índice
+  de dispositivos, e nunca escrevem no dispositivo nem na usina (nem o `atualizado_em`). Uma ficha recusada, ou as
+  fichas desligadas, não mudam nada do que está acima: a usina sem ficha se comporta exatamente como antes.
+- **Usina que não existe ou que não está ligada ao sistema que chama: 404** "Pessoa ou usina não encontrada." (a mesma
+  frase).
+
+### `PUT /api/v1/interno/maquina/usinas/{gs}/fichas`
+
+Um lote de fichas da usina: `{"fichas": [...], "evento": false}` (até 500; `evento` é opcional). Cada ficha tem a
+resposta dela (`aceita`, `igual`, `removida` ou `recusada`, com o `motivo`), na ordem em que veio; a referência que não
+veio fica como está. O lote vazio é a batida da rotina. Os códigos do PEDIDO, nesta ordem:
+
+| Código | `detail` | Quando |
+|---|---|---|
+| 401 | "Chave inválida." | a chave não é a do `X-Sistema` |
+| 403 | "Este sistema usa as usinas do GS…" / "As fichas ainda não recebem do {nome}." | meuGuarda; sistema fora de `FICHAS_SISTEMAS` |
+| 503 | "As fichas ainda não estão ligadas." | `FICHAS_GRAVAR` falso |
+| 411 | "Mande o Content-Length." | sem o cabeçalho (o corpo em pedaços não serve) |
+| 413 | "Pedido grande demais para as fichas." | acima de `FICHAS_TETO_CORPO`, pelo cabeçalho ou pela conta dos bytes |
+| 422 | "Corpo fora do formato das fichas." | não é JSON, não é `{"fichas": [...]}`, mais de 500, uma ficha que não é objeto, `evento` que não é booleano |
+| 404 | "Pessoa ou usina não encontrada." | a usina não existe ou não é do sistema |
+| 503 | "As fichas não estão prontas neste servidor (migração)." | falta a linha do contador (a migração `7f1c93ab52de` não rodou) |
+| 409 | "Outro pedido gravou as mesmas fichas agora: nada foi gravado, mande de novo." | dois pedidos criaram a mesma ficha ao mesmo tempo |
+
+Fora isso, sempre **200**, mesmo com todas as fichas recusadas:
+
+```json
+{"resultados": [
+  {"ref": "inv:412", "gd": 231, "status": "aceita", "rev": 9118},
+  {"ref": "str:412:5", "gd": 388, "status": "igual"},
+  {"ref": "inv:999", "gd": null, "status": "recusada", "motivo": "unknown_device",
+   "detalhe": "A referência inv:999 não é de dispositivo desta usina."},
+  {"ref": "rele:7", "gd": 52, "status": "aceita", "rev": 9119,
+   "avisos": [{"chave": "open_loss_kwh", "motivo": "forbidden_key"}]}],
+ "aceitas": 2, "iguais": 1, "removidas": 0, "recusadas": 1, "versoes": [1]}
+```
+
+A ordem é a do `generated_at`, nunca a da chegada: a ficha mais velha que a guardada é recusada
+(`older_than_stored`), também quando dois pedidos chegam juntos (o pedido trava a linha da volta daquela usina e
+sistema antes de qualquer leitura, e a ficha só é regravada com `WHERE gerada_em <= a que chegou`).
+
+### `PUT /api/v1/interno/maquina/fichas/pulso`
+
+O caminho rápido (hoje, o serviço em andamento do meuPlano) diz "estou vivo e não devo ficha destas usinas":
+`{"usinas": [6, 4]}` (até 2000 números do GS). Responde `{"usinas": [6], "ignoradas": [4], "lido_em": "…Z"}`: marca
+`ultimo_evento_em` nas usinas ligadas a quem chama; as outras voltam em `ignoradas`, sem erro. Os mesmos 401, 403,
+503, 411, 413 e 422 do `PUT` das fichas (o 422 também para o que não é `{"usinas": [inteiros]}`). Não entra no
+Registro de acessos (não lê nem grava dado de dispositivo).
+
+### `GET /api/v1/interno/maquina/fichas/revisoes`
+
+O cursor da frota, para quem lê consultar a cada 30 s: de cada usina ligada a quem chama, `{gs, codigo, rev,
+indice_em, voltas}` e o `lido_em` do GS. `rev` é o maior número de mudança das fichas dos OUTROS sistemas; `indice_em`
+é quando o índice de dispositivos da usina mudou por último (nulo sem dispositivo); `voltas` diz quando cada outro
+sistema bateu a rotina e o pulso. Com `ETag`: o `If-None-Match` igual responde **304**, sem corpo. 401, 403 (meuGuarda)
+e 503 (`FICHAS_LER` falso).
+
+### `GET /api/v1/interno/maquina/usinas/{gs}/fichas[?desde_rev=&de=&sistema=&limite=]`
+
+As fichas de uma usina, só quando o cursor andou: sem `desde_rev`, a leitura inteira (só as vivas); com ele, o que
+mudou depois (também as removidas). `de=outros` (o padrão) deixa de fora as de quem chama; `limite` até 2000 (padrão
+1000). Responde `{usina, fichas: [...], rev_ate, mais, voltas, lido_em}`; cada ficha vem com o dispositivo a que
+pertence AGORA (`gd`, `codigo`, `tipo`, `ativo`, `meuwatt: {ref}`). 401, 403, 503, **404** (a usina) e **422** (um
+parâmetro fora do formato).
+
+### A equipe da O&M lê a ficha de um dispositivo
+
+`GET /api/empresa/usinas/{usina_id}/dispositivos/{gd}/ficha` (o gerente) e
+`GET /api/tecnico/usinas/{usina_id}/dispositivos/{gd}/ficha` (o técnico), com a sessão do oem-gs; não é rota dos
+sistemas. A identidade do dispositivo (do GS), as fichas vivas de cada sistema, as da usina e quem ainda não mandou.
+Toda conta da empresa de O&M da usina lê; o cliente e o bot, não. **404** "Usina não encontrada nesta empresa", **404**
+"Equipamento não encontrado nesta usina", **404** "Não encontrado" (`FICHAS_LER` falso).
+
+**O registro:** uma linha por sistema, usina e hora no Registro de acessos, sem pessoa: `gravacao` para o `PUT` das
+fichas, `leitura` para o `GET` das fichas da usina; uma por sistema e hora para as revisões. O pulso e a leitura da
+equipe não entram.
 
 ## "Parecida"
 
