@@ -151,6 +151,20 @@ class Settings(BaseSettings):
     meuwatt_chave_interna: str = ""
     meuplano_chave_interna: str = ""
 
+    # ── as fichas dos dispositivos (guarda-chuva, fase 6, 30/11/2026; `services/fichas.py`) ──
+    #: Cada sistema deixa no GS uma ficha (um JSON pequeno de fatos) por dispositivo, e o GS guarda a ÚLTIMA de cada
+    #: sistema. Tudo nasce DESLIGADO: com as duas chaves falsas as rotas novas não tocam tabela nenhuma.
+    #: `FICHAS_GRAVAR`: falso = o `PUT …/fichas` e o pulso respondem 503.
+    fichas_gravar: bool = False
+    #: `FICHAS_LER`: falso = as leituras da máquina respondem 503 e as da equipe (oem-gs, técnico) 404.
+    fichas_ler: bool = False
+    #: `FICHAS_SISTEMAS`: quem pode gravar ficha (os outros, 403). O TermoVision entra acrescentando o nome aqui.
+    fichas_sistemas: str = "meuwatt,meuplano"
+    #: `FICHAS_TETO_LOTE`: quantas fichas cabem num pedido.
+    fichas_teto_lote: int = 500
+    #: `FICHAS_TETO_CORPO`: quantos bytes cabem num pedido de gravação.
+    fichas_teto_corpo: int = 3_000_000
+
     # ── o helper (mw-modbus-helper) pelo assistente ─────────────────────────
     #: A porta do bot do helper (contrato `docs/bot.md` do helper): pelo túnel SSH reverso,
     #: `http://10.0.1.1:18080`, só de dentro da rede `coolify`. Vazio = o assistente não

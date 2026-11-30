@@ -1,0 +1,2161 @@
+[
+ {
+  "nome": "meuwatt: inversor com todas as chaves v1",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_serial": "HV2250123456",
+    "unit_model": "SUN2000-215KTL-H3",
+    "unit_since_at": "2026-03-14T12:00:00Z",
+    "serial_mismatch": false,
+    "capacity_kwp": 263.9,
+    "nominal_ac_kw": 200,
+    "reading_ok": true,
+    "reading_since_at": null,
+    "down": true,
+    "down_since_at": "2026-11-30T09:12:00Z",
+    "down_cause": "zero_active_power",
+    "breakdown_id": 136412,
+    "strings_count": 16,
+    "strings_no_current_count": 16,
+    "external_metering": false,
+    "muted": false
+   },
+   "gd": "GD-000231",
+   "system": "meuwatt",
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/ufv-ibitinga/inversores/412"
+    }
+   ]
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuwatt: string",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "str:412:5",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "capacity_kwp": 16.82,
+    "module_count": 29,
+    "module_model": "JKM580N-72HL4",
+    "module_wp": 580,
+    "verdict": "zero",
+    "no_current_since_date": "2026-11-28",
+    "no_current_since_before_window": false,
+    "muted": true,
+    "muted_until_at": "2026-12-05T03:00:00Z"
+   },
+   "gd": 388
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuwatt: transformador com a conta dos filhos e o último desarme",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "trafo:41",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "capacity_kwp": 2639.0,
+    "inverters_count": 10,
+    "inverters_down_count": 1,
+    "inverters_silent_count": 0,
+    "last_trip_at": "2026-11-29T16:02:11Z",
+    "last_trip_code": "50_51",
+    "trip_active": false,
+    "trip_acknowledged": true,
+    "trip_cleared_at": "2026-11-29T16:40:00+00:00"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuwatt: relé",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "rele:7",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "relay_role": "protection",
+    "reading_ok": true,
+    "reading_since_at": null,
+    "last_trip_at": null,
+    "last_trip_code": null,
+    "trip_active": false,
+    "trip_acknowledged": null,
+    "trip_cleared_at": null
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuwatt: estação",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "est:3",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "data_status": "zero_pinned",
+    "failure_since_at": "2026-11-30T11:00:00-03:00",
+    "reading_ok": false
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuwatt: medidor da fronteira sem nada a dizer (facts vazio)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "ssu:2",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuwatt: gateway",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "gw:5",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "reading_ok": null
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuwatt: a ficha da usina",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "usina",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "collector_online": true,
+    "collector_seen_at": null,
+    "plant_down": false,
+    "plant_down_since_at": null
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuplano: nó com todas as chaves v1",
+  "sistema": "meuplano",
+  "ficha": {
+   "v": 1,
+   "ref": "node:88213",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_serial": "HV2250123456",
+    "unit_manufacturer": "Huawei",
+    "unit_model": "SUN2000-215KTL-H3",
+    "unit_year": 2025,
+    "register_incomplete": false,
+    "warranty_until_date": "2030-06-30",
+    "in_warranty": true,
+    "declared_status": "falha",
+    "open_correctives_count": 1,
+    "corrective_status": "em_andamento",
+    "corrective_opened_at": "2026-11-30T10:05:00Z",
+    "corrective_deadline_date": "2026-12-02",
+    "out_of_service": true,
+    "opened_from_meuwatt": true,
+    "next_work_date": "2026-12-01",
+    "work_in_progress": true,
+    "work_in_progress_since_at": "2026-11-30T14:31:05Z",
+    "work_here": true,
+    "work_above": false,
+    "work_below": false,
+    "work_tasks_count": 1,
+    "work_clock_running": true,
+    "work_last_activity_at": "2026-11-30T14:31:05Z",
+    "work_order_running": true,
+    "last_maintenance_date": "2026-09-18",
+    "last_maintenance_kind": "checklist",
+    "node_code": "IBT-SK1-INV03",
+    "node_path": "Ibitinga > Skid 1 > INV-03"
+   },
+   "system": "meuplano",
+   "links": [
+    {
+     "rel": "task",
+     "title": "Corretiva aberta",
+     "url": "https://meuplano.gestao.solar/tarefas/55102"
+    }
+   ]
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "meuplano: a ficha da usina (serviço sem nó ligado)",
+  "sistema": "meuplano",
+  "ficha": {
+   "v": 1,
+   "ref": "usina",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "work_in_progress": true,
+    "work_in_progress_since_at": "2026-11-30T13:00:00Z",
+    "unlinked_work_count": 2,
+    "work_unplaced_count": 2,
+    "work_orders_running_count": 1
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "termovision: string",
+  "sistema": "termovision",
+  "ficha": {
+   "v": 1,
+   "ref": "str:412:5",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "last_flight_date": "2026-11-03",
+    "flights_count": 1,
+    "cable_pos_m": 84.5,
+    "cable_neg_m": 61.0,
+    "cable_total_m": 145.5,
+    "cable_run_at": "2026-11-04T18:22:00Z",
+    "route_failed": false,
+    "paired_by_number": false,
+    "modules_counted_count": null,
+    "modules_typed_count": 29,
+    "modules_effective_count": 29,
+    "inverter_ref": "inv:412",
+    "input_number": 5,
+    "wiring": "leapfrog"
+   },
+   "links": [
+    {
+     "rel": "map",
+     "title": "Ver no ortomosaico",
+     "url": "https://termovision.gestao.solar/embutir/6?camada=strings"
+    }
+   ]
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "a remoção",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "removed": true
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "removed falso com fatos é uma ficha comum",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "down": false
+   },
+   "removed": false
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "gd como inteiro",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "down": false
+   },
+   "gd": 231
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "gd nulo",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "down": false
+   },
+   "gd": null
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "generated_at com fuso de Brasília e microssegundos",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T11:20:00.123456-03:00",
+   "facts": {
+    "down": false
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "generated_at exatamente 300 s à frente do GS (15:00:00)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T15:05:00Z",
+   "facts": {
+    "down": false
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "40 chaves",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "k00": 0,
+    "k01": 1,
+    "k02": 2,
+    "k03": 3,
+    "k04": 4,
+    "k05": 5,
+    "k06": 6,
+    "k07": 7,
+    "k08": 8,
+    "k09": 9,
+    "k10": 10,
+    "k11": 11,
+    "k12": 12,
+    "k13": 13,
+    "k14": 14,
+    "k15": 15,
+    "k16": 16,
+    "k17": 17,
+    "k18": 18,
+    "k19": 19,
+    "k20": 20,
+    "k21": 21,
+    "k22": 22,
+    "k23": 23,
+    "k24": 24,
+    "k25": 25,
+    "k26": 26,
+    "k27": 27,
+    "k28": 28,
+    "k29": 29,
+    "k30": 30,
+    "k31": 31,
+    "k32": 32,
+    "k33": 33,
+    "k34": 34,
+    "k35": 35,
+    "k36": 36,
+    "k37": 37,
+    "k38": 38,
+    "k39": 39
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "41 chaves",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "k00": 0,
+    "k01": 1,
+    "k02": 2,
+    "k03": 3,
+    "k04": 4,
+    "k05": 5,
+    "k06": 6,
+    "k07": 7,
+    "k08": 8,
+    "k09": 9,
+    "k10": 10,
+    "k11": 11,
+    "k12": 12,
+    "k13": 13,
+    "k14": 14,
+    "k15": 15,
+    "k16": 16,
+    "k17": 17,
+    "k18": 18,
+    "k19": 19,
+    "k20": 20,
+    "k21": 21,
+    "k22": 22,
+    "k23": 23,
+    "k24": 24,
+    "k25": 25,
+    "k26": 26,
+    "k27": 27,
+    "k28": 28,
+    "k29": 29,
+    "k30": 30,
+    "k31": 31,
+    "k32": 32,
+    "k33": 33,
+    "k34": 34,
+    "k35": 35,
+    "k36": 36,
+    "k37": 37,
+    "k38": 38,
+    "k39": 39,
+    "k40": 40
+   }
+  },
+  "espera": {
+   "motivo": "too_many_keys"
+  }
+ },
+ {
+  "nome": "texto de 120 caracteres",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "texto de 121 caracteres: só a chave cai (o node_path comprido do meuPlano)",
+  "sistema": "meuplano",
+  "ficha": {
+   "v": 1,
+   "ref": "node:5",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "node_path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "work_in_progress": true
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "node_path",
+     "motivo": "bad_value"
+    }
+   ],
+   "fatos": {
+    "work_in_progress": true
+   }
+  }
+ },
+ {
+  "nome": "exatamente 4096 bytes",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "k00": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k01": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k02": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k03": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k04": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k05": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k06": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k07": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k08": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k09": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k10": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k11": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k12": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k13": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k14": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k15": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k16": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k17": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k18": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k19": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k20": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k21": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k22": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k23": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k24": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k25": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k26": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k27": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k28": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k29": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k30": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k99": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "4097 bytes",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "k00": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k01": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k02": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k03": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k04": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k05": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k06": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k07": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k08": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k09": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k10": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k11": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k12": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k13": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k14": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k15": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k16": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k17": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k18": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k19": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k20": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k21": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k22": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k23": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k24": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k25": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k26": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k27": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k28": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k29": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k30": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k99": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   }
+  },
+  "espera": {
+   "motivo": "too_large"
+  }
+ },
+ {
+  "nome": "o tamanho é medido DEPOIS de as chaves ruins caírem",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "k00": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k01": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k02": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k03": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k04": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k05": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k06": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k07": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k08": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k09": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k10": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k11": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k12": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k13": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k14": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k15": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k16": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k17": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k18": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k19": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k20": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k21": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k22": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k23": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k24": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k25": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k26": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k27": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k28": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k29": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k30": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "k99": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "open_loss_kwh": 12.5
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "open_loss_kwh",
+     "motivo": "forbidden_key"
+    }
+   ]
+  }
+ },
+ {
+  "nome": "acento conta em bytes (UTF-8), não em letras",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_model": "çççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççççç"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "bad_key: maiúscula, começa com número, 49 caracteres, hífen",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "Down": true,
+    "9abc": 1,
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1,
+    "down-cause": "x",
+    "down": true
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "Down",
+     "motivo": "bad_key"
+    },
+    {
+     "chave": "9abc",
+     "motivo": "bad_key"
+    },
+    {
+     "chave": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "motivo": "bad_key"
+    },
+    {
+     "chave": "down-cause",
+     "motivo": "bad_key"
+    }
+   ],
+   "fatos": {
+    "down": true
+   }
+  }
+ },
+ {
+  "nome": "chave de 48 caracteres passa",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "forbidden_key: rede, segredo, pessoa, texto digitado, lugar",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "gateway_ip": "x",
+    "host": "x",
+    "modbus_port": "x",
+    "slave": "x",
+    "vpn": "x",
+    "api_token": "x",
+    "operator_name": "x",
+    "muted_note": "x",
+    "obs": "x",
+    "responsavel": "x",
+    "tecnico": "x",
+    "owner": "x",
+    "site_lat": "x",
+    "site_lon": "x",
+    "endereco": "x",
+    "user": "x",
+    "email": "x",
+    "telefone": "x",
+    "cpf": "x",
+    "description": "x",
+    "down": true
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "gateway_ip",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "host",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "modbus_port",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "slave",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "vpn",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "api_token",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "operator_name",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "muted_note",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "obs",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "responsavel",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "tecnico",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "owner",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "site_lat",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "site_lon",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "endereco",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "user",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "email",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "telefone",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "cpf",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "description",
+     "motivo": "forbidden_key"
+    }
+   ],
+   "fatos": {
+    "down": true
+   }
+  }
+ },
+ {
+  "nome": "a palavra 'by' NÃO é proibida",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "paired_by_number": true,
+    "known_by": "x",
+    "shed_by_thermal_rule": false
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "a palavra proibida só conta inteira, entre os _ (hostile não é host, portal não é port)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "hostile": true,
+    "portal_count": 1,
+    "notebook": "x"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "forbidden_key: a guarda comercial (energia, perda, disponibilidade, receita, tarifa)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "open_loss_kwh": 1,
+    "month_mwh": 1,
+    "energy_today": 1,
+    "loss_pct": 1,
+    "loss_method": 1,
+    "availability_24h_pct": 1,
+    "revenue_month": 1,
+    "tariff_code": 1,
+    "trip_active": false
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "open_loss_kwh",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "month_mwh",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "energy_today",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "loss_pct",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "loss_method",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "availability_24h_pct",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "revenue_month",
+     "motivo": "forbidden_key"
+    },
+    {
+     "chave": "tariff_code",
+     "motivo": "forbidden_key"
+    }
+   ],
+   "fatos": {
+    "trip_active": false
+   }
+  }
+ },
+ {
+  "nome": "capacity_kwp e nominal_ac_kw NÃO são comerciais",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "capacity_kwp": 263.9,
+    "nominal_ac_kw": 200
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "bad_value: lista, objeto, número grande demais",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "a": [
+     1
+    ],
+    "b": {
+     "x": 1
+    },
+    "c": 9007199254740992,
+    "d": -9007199254740992,
+    "e": 9007199254740991,
+    "down": true
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "a",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "b",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "c",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "d",
+     "motivo": "bad_value"
+    }
+   ],
+   "fatos": {
+    "e": 9007199254740991,
+    "down": true
+   }
+  }
+ },
+ {
+  "nome": "bad_value: *_at sem fuso, sem hora, número, booleano, data que não existe",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "a_at": "2026-11-30T09:12:00",
+    "b_at": "2026-11-30",
+    "c_at": 1764493920,
+    "d_at": true,
+    "e_at": "2026-02-30T09:12:00Z",
+    "f_at": null,
+    "g_at": "2026-11-30T09:12:00+00:00",
+    "h_at": "2026-11-30T09:12Z"
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "a_at",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "b_at",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "c_at",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "d_at",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "e_at",
+     "motivo": "bad_value"
+    }
+   ],
+   "fatos": {
+    "f_at": null,
+    "g_at": "2026-11-30T09:12:00+00:00",
+    "h_at": "2026-11-30T09:12Z"
+   }
+  }
+ },
+ {
+  "nome": "bad_value: *_date fora de AAAA-MM-DD",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "a_date": "30/11/2026",
+    "b_date": "2026-11-30T00:00:00Z",
+    "c_date": "2026-02-30",
+    "d_date": 20261130,
+    "e_date": null,
+    "f_date": "2026-11-30"
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "a_date",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "b_date",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "c_date",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "d_date",
+     "motivo": "bad_value"
+    }
+   ],
+   "fatos": {
+    "e_date": null,
+    "f_date": "2026-11-30"
+   }
+  }
+ },
+ {
+  "nome": "bad_value: *_count negativo, quebrado, texto, booleano",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "a_count": -1,
+    "b_count": 1.5,
+    "c_count": "3",
+    "d_count": true,
+    "e_count": 0,
+    "f_count": null,
+    "g_count": 16
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "a_count",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "b_count",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "c_count",
+     "motivo": "bad_value"
+    },
+    {
+     "chave": "d_count",
+     "motivo": "bad_value"
+    }
+   ],
+   "fatos": {
+    "e_count": 0,
+    "f_count": null,
+    "g_count": 16
+   }
+  }
+ },
+ {
+  "nome": "personal_data: e-mail",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_model": "fale com joao@empresa.com.br",
+    "down": true
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "unit_model",
+     "motivo": "personal_data"
+    }
+   ],
+   "fatos": {
+    "down": true
+   }
+  }
+ },
+ {
+  "nome": "personal_data: CPF e CNPJ formatados",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "a": "123.456.789-09",
+    "b": "12.345.678/0001-90"
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "a",
+     "motivo": "personal_data"
+    },
+    {
+     "chave": "b",
+     "motivo": "personal_data"
+    }
+   ],
+   "fatos": {}
+  }
+ },
+ {
+  "nome": "personal_data: telefone com DDD ou +55",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "a": "(11) 91234-5678",
+    "b": "+55 11 91234-5678",
+    "c": "+5516999998888",
+    "d": "(16)3333-4444"
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "a",
+     "motivo": "personal_data"
+    },
+    {
+     "chave": "b",
+     "motivo": "personal_data"
+    },
+    {
+     "chave": "c",
+     "motivo": "personal_data"
+    },
+    {
+     "chave": "d",
+     "motivo": "personal_data"
+    }
+   ],
+   "fatos": {}
+  }
+ },
+ {
+  "nome": "a sequência de dígitos sem formato passa (número de série)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_serial": "12345678901234567890",
+    "a": "123456-7890",
+    "b": "11912345678",
+    "c": "12345678909"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "personal_data: endereço web no fato (o lugar dele é em links)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "a": "veja https://exemplo.com/x",
+    "b": "http://x"
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "a",
+     "motivo": "personal_data"
+    },
+    {
+     "chave": "b",
+     "motivo": "personal_data"
+    }
+   ],
+   "fatos": {}
+  }
+ },
+ {
+  "nome": "network_data: IPv4",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_model": "1.2.3.4",
+    "a": "gateway 10.1.90.85 fora"
+   }
+  },
+  "espera": {
+   "status": "ok",
+   "avisos": [
+    {
+     "chave": "unit_model",
+     "motivo": "network_data"
+    },
+    {
+     "chave": "a",
+     "motivo": "network_data"
+    }
+   ],
+   "fatos": {}
+  }
+ },
+ {
+  "nome": "quatro números com ponto passam em *_firmware e *_version",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "box_firmware": "1.2.3.4",
+    "app_version": "12.5.3.1"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "três números com ponto não são IPv4",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "unit_model": "v1.2.3"
+   }
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "bad_envelope: campo a mais",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {
+    "down": true
+   },
+   "nota": "x"
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: sem v",
+  "sistema": "meuwatt",
+  "ficha": {
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: v como texto",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": "1",
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: v booleano",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": true,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: sem ref",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: ref de 61 caracteres",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:111111111111111111111111111111111111111111111111111111111",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: gd booleano",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "gd": true
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: gd como texto sem o GD-",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "gd": "231"
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: gd zero",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "gd": 0
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: sem facts",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z"
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: facts não é objeto",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": [
+    1,
+    2
+   ]
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: removed não booleano",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "removed": "sim"
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: removed com facts",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "removed": true,
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "bad_envelope: removed com links",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "removed": true,
+   "links": []
+  },
+  "espera": {
+   "motivo": "bad_envelope"
+  }
+ },
+ {
+  "nome": "unsupported_version",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 2,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "unsupported_version"
+  }
+ },
+ {
+  "nome": "wrong_system: o campo system é de outro",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "system": "meuplano"
+  },
+  "espera": {
+   "motivo": "wrong_system"
+  }
+ },
+ {
+  "nome": "bad_ref: nó na chave do meuWatt",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "node:5",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_ref"
+  }
+ },
+ {
+  "nome": "bad_ref: grafia do meuWatt na chave do meuPlano",
+  "sistema": "meuplano",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_ref"
+  }
+ },
+ {
+  "nome": "bad_ref: maiúscula",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "INV:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_ref"
+  }
+ },
+ {
+  "nome": "bad_ref: string sem a entrada",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "str:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_ref"
+  }
+ },
+ {
+  "nome": "bad_ref: prefixo que não existe",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "cam:1",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_ref"
+  }
+ },
+ {
+  "nome": "bad_ref: nó zero",
+  "sistema": "meuplano",
+  "ficha": {
+   "v": 1,
+   "ref": "node:0",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_ref"
+  }
+ },
+ {
+  "nome": "bad_ref: nó acima de 2147483647",
+  "sistema": "meuplano",
+  "ficha": {
+   "v": 1,
+   "ref": "node:2147483648",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_ref"
+  }
+ },
+ {
+  "nome": "nó 2147483647",
+  "sistema": "meuplano",
+  "ficha": {
+   "v": 1,
+   "ref": "node:2147483647",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "gd_mismatch: a ficha da usina não tem gd",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "usina",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "gd": 231
+  },
+  "espera": {
+   "motivo": "gd_mismatch"
+  }
+ },
+ {
+  "nome": "bad_generated_at: sem fuso",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_generated_at"
+  }
+ },
+ {
+  "nome": "bad_generated_at: sem os segundos",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_generated_at"
+  }
+ },
+ {
+  "nome": "bad_generated_at: só a data",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_generated_at"
+  }
+ },
+ {
+  "nome": "bad_generated_at: data que não existe",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-02-30T14:20:00Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_generated_at"
+  }
+ },
+ {
+  "nome": "bad_generated_at: número",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": 1764493920,
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_generated_at"
+  }
+ },
+ {
+  "nome": "bad_generated_at: faltando",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "bad_generated_at"
+  }
+ },
+ {
+  "nome": "generated_at_future: 301 s à frente do GS (15:00:00)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T15:05:01Z",
+   "facts": {}
+  },
+  "espera": {
+   "motivo": "generated_at_future"
+  }
+ },
+ {
+  "nome": "5 links",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "bad_links: 6 links",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    },
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: não é lista",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": {
+    "a": 1
+   }
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: campo a mais",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x",
+     "icone": "x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: campo faltando",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: rel desconhecido",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "camera",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: título vazio",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: título de 81 caracteres",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "título de 80 caracteres",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "bad_links: http",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "http://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: url com @",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://joao@app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: url com espaço",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://app.meuwatt.com.br/a b"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "bad_links: url de 301 caracteres",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://a.b/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "bad_links"
+  }
+ },
+ {
+  "nome": "url de 300 caracteres",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://a.b/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ]
+  },
+  "espera": {
+   "status": "ok"
+  }
+ },
+ {
+  "nome": "personal_data: e-mail no título do link",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "fale com joao@empresa.com.br",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "personal_data"
+  }
+ },
+ {
+  "nome": "personal_data: telefone no título do link",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "Ligue (11) 91234-5678",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "personal_data"
+  }
+ },
+ {
+  "nome": "personal_data: endereço web no título do link",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "https://outro.com",
+     "url": "https://app.meuwatt.com.br/x"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "personal_data"
+  }
+ },
+ {
+  "nome": "personal_data: IPv4 na url do link (o motivo do link é sempre personal_data)",
+  "sistema": "meuwatt",
+  "ficha": {
+   "v": 1,
+   "ref": "inv:412",
+   "generated_at": "2026-11-30T14:20:00Z",
+   "facts": {},
+   "links": [
+    {
+     "rel": "device",
+     "title": "INV-03 no MeuWatt",
+     "url": "https://10.1.90.85/painel"
+    }
+   ]
+  },
+  "espera": {
+   "motivo": "personal_data"
+  }
+ }
+]
