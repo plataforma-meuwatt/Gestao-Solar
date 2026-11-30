@@ -259,8 +259,15 @@ def test_a_string_nasce_na_entrada_de_um_inversor_que_o_meuwatt_ja_conhece(http,
     for campo in STRING:
         assert recusa(atributos={k: v for k, v in STRING.items() if k != campo}) == (
             422, f"Falta {campo} para cadastrar a string.")
-    for campo, valor in (("numero", 0), ("numero", 33), ("quantidade_modulos", 0), ("modulo", " ")):
+    for campo, valor in (("numero", 0), ("numero", 33), ("quantidade_modulos", 0), ("modulo", " "),
+                         # o teto é o do meuWatt (`module_count`): sem ele, 10**40 era aceito e servido na lista de lá
+                         ("quantidade_modulos", nascimentos.MODULOS_MAX + 1), ("quantidade_modulos", 10 ** 40)):
         assert recusa(atributos={**STRING, campo: valor}) == (422, f"{campo}: valor inválido ({valor!r}).")
+    # o número do pai que não cabe na coluna (no SQLite era 500) é 422 já no corpo, no cadastro e na correção
+    for pai in (10 ** 30, 2 ** 31, 0, -1):
+        assert recusa(pai=pai)[0] == 422, pai
+        assert http.put(_url(c["ib"], 1), headers=_g(c["g"]),
+                        json={"pai": pai, "atributos": STRING}).status_code == 422, pai
     assert recusa(atributos={**STRING, "kwp": 16}) == (422, "kwp: a string não tem este atributo.")
     # a entrada que já tem string no índice (a 1, que veio na lista do meuWatt)
     s1 = db.query(DeviceLink).filter_by(mw_ref="str:99:1").one()
@@ -281,6 +288,7 @@ def test_a_string_nasce_na_entrada_de_um_inversor_que_o_meuwatt_ja_conhece(http,
     assert recusa() == (409, f"A entrada 7 deste inversor já está no cadastro GD-{corpo['gd']:06d}, que ainda não "
                              "nasceu no meuWatt.")
     assert _string(http, c, numero=8)["nome"] == "String 8"
+    assert _string(http, c, numero=9, quantidade_modulos=nascimentos.MODULOS_MAX)["atributos"]["quantidade_modulos"] == 100
 
 
 # --------------------------------------------------------------------------- a porta da máquina: a lista

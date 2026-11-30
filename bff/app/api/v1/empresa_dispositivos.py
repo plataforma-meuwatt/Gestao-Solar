@@ -297,8 +297,9 @@ class NascimentoIn(BaseModel):
     tipo: str = Field(max_length=20)
     #: o nome do medidor. Na string não se escolhe: é sempre "String <numero>"
     nome: str | None = Field(default=None, max_length=160)
-    #: o `gd` do inversor da string; no medidor, nulo (é da usina)
-    pai: int | None = None
+    #: o `gd` do inversor da string; no medidor, nulo (é da usina). O teto é o da coluna (o número maior nem chega
+    #: ao banco)
+    pai: int | None = Field(default=None, ge=1, le=2_147_483_647)
     #: o que o tipo pede: `{modelo, ip, porta, slave_id, wh_por_pulso, rtc, rtp}` no medidor;
     #: `{numero, modulo, quantidade_modulos}` na string
     atributos: dict
@@ -307,7 +308,7 @@ class NascimentoIn(BaseModel):
 class NascimentoCorrigidoIn(BaseModel):
     model_config = {"extra": "forbid"}
     nome: str | None = Field(default=None, max_length=160)
-    pai: int | None = None
+    pai: int | None = Field(default=None, ge=1, le=2_147_483_647)
     atributos: dict
 
 

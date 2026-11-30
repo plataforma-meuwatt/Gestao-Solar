@@ -45,6 +45,8 @@ ESTADOS = (AGUARDANDO, CRIADO, RECUSADO, CANCELADO)
 _O = {"medidor_ssu": "o medidor da fronteira", "string": "a string"}
 #: o maior número de entrada CC de um inversor no meuWatt (`STRING_NUMBER_MAX` de lá)
 ENTRADA_MAX = 32
+#: o maior número de módulos de uma string no meuWatt (`module_count` de lá, `commissioning/strings_schemas.py`)
+MODULOS_MAX = 100
 
 
 class Recusa(ValueError):
@@ -92,7 +94,7 @@ class AtributosDaString(BaseModel):
     numero: int = Field(ge=1, le=ENTRADA_MAX)
     #: o módulo fotovoltaico, pelo id dele no catálogo do meuWatt (`pv_modules.id`); quem confere é o meuWatt
     modulo: str = Field(min_length=1, max_length=120)
-    quantidade_modulos: int = Field(ge=1)
+    quantidade_modulos: int = Field(ge=1, le=MODULOS_MAX)
 
     @field_validator("modulo")
     @classmethod
