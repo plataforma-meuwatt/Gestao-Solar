@@ -272,7 +272,9 @@ ETag: W/"7be2d1f0"
   (compare por diferente), não um defeito.
 - `voltas`: a volta dos OUTROS sistemas naquela usina. A linha aparece no primeiro `PUT` ou no primeiro pulso do
   sistema (é o sinal "o meuPlano informa esta usina"). `ultimo_evento_em` e `vence_evento_s` só vêm de quem tem
-  caminho rápido (hoje, o meuPlano). `vence_s` nulo = nunca vence (TermoVision).
+  caminho rápido (hoje, o meuPlano). `vence_s` nulo = nunca vence (TermoVision). **Só de sistema a que a usina está
+  ligada agora:** desligada a usina de um sistema, a volta dele some daqui (o sinal passa a ser "não acompanha esta
+  usina", e não "parou de bater") e volta quando a usina é ligada de novo.
 - **O GS não diz "vencida".** Quem lê faz a conta: `(lido_em - instante)` mais o tempo passado, no relógio dele, desde
   que recebeu a resposta. Assim a diferença de relógio entre o GS e quem lê não entra.
 - `ETag` fraco. Com `If-None-Match` igual: **304**, sem corpo. Muda quando uma ficha muda, uma volta bate, o índice
@@ -324,6 +326,12 @@ X-Sistema: meuwatt
 - **O nó solto** (em dispositivo nenhum da usina): a ficha dele fica guardada e não é servida na leitura inteira. Na
   parcial vem `{"gd": null, "codigo": null, "tipo": null, "ativo": null, "meuwatt": null, …, "removida": true,
   "ficha": null}`. Ligado de novo, a ficha volta como foi mandada.
+- **A usina desligada do sistema que gravou** (alguém tirou ou trocou o `mw_plant_slug`, o `mp_usina_id` ou o
+  `tv_codigo` dela no GS): aquele sistema passa a receber 404 e não tem mais como atualizar nem remover o que deixou.
+  As fichas dele naquela usina (as dos dispositivos e a da usina) ficam guardadas e **não são servidas** na leitura
+  inteira; na parcial vêm como removidas, no dispositivo delas (`removida: true`, `ficha: null`); e a volta dele sai
+  de `voltas`. Ligada de novo ao mesmo sistema, tudo volta como foi mandado, sem gravação nova. O `rev` e o
+  `indice_em` NÃO andam com isso: quem lê fica sabendo na leitura inteira periódica (até 900 s).
 - Os blocos de identidade: todo leitor recebe `meuwatt: {ref}` (nulo no dispositivo sem referência do meuWatt); o
   meuPlano recebe também `meuplano: {node_id}`. A ficha da usina: `gd: null, codigo: null, tipo: "usina",
   ativo: true`, sem bloco de referência.
@@ -336,9 +344,10 @@ X-Sistema: meuwatt
 2. Leitura parcial quando o `rev` das revisões for **maior** que o `rev_ate` guardado (menor, depois de uma limpeza,
    ignora). Quem segue o cursor não usa o filtro `sistema`.
 3. Leitura inteira, trocando tudo o que guarda da usina, quando o `indice_em` for diferente do guardado, e a cada
-   900 s. A leitura inteira periódica cobre o que é raro: a linha limpa e a ficha que ficou solta.
+   900 s. A leitura inteira periódica cobre o que é raro: a linha limpa, a ficha que ficou solta e a usina que foi
+   desligada de um sistema (ou ligada de novo).
 4. Depois de uma leitura inteira o `rev` das revisões pode ficar maior que o `rev_ate` (a linha mais nova da usina é
-   uma remoção ou uma ficha solta). Faça UMA leitura parcial, receba a linha como `removida: true`, e pronto: não é
+   uma remoção, uma ficha solta ou a de um sistema de que a usina foi desligada). Faça UMA leitura parcial, receba a linha como `removida: true`, e pronto: não é
    erro e não é para repetir.
 5. Casar as fichas com os próprios dispositivos só pelo bloco `meuwatt.ref`.
 6. Uma consulta que falhou é "não sei, desde a última que deu certo", nunca "falso".
@@ -403,7 +412,7 @@ Authorization: Bearer <sessão oem-gs>
 - `plant`: o número, o nome, a cidade, a UF, o kWp e a mesma usina em cada sistema. **Sem dono, endereço nem
   coordenada.**
 - `cards`: as fichas vivas daquele dispositivo, na ordem do nome do sistema (a do meuPlano, pelo nó que o dispositivo
-  tem). `plant_cards`: as fichas da usina.
+  tem). `plant_cards`: as fichas da usina. Nas duas, só as dos sistemas a que a usina está ligada agora.
 - `stale`: a rotina daquele sistema não bateu a volta no prazo (`meuwatt` 1800 s, `meuplano` 10800 s; o TermoVision
   nunca vence), ou nunca bateu. `event_stale`: o pulso do caminho rápido tem mais de 180 s, ou nunca veio; nulo para
   quem não tem caminho rápido. Os dois pelo relógio do GS na hora da leitura.
@@ -418,6 +427,9 @@ Authorization: Bearer <sessão oem-gs>
 - **Dispositivo ausente:** a ficha fica, servida como ausente. O índice anda (`indice_em`) e quem lê faz a leitura
   inteira.
 - **Nó trocado ou solto:** nenhum código roda nas fichas (acima).
+- **Usina desligada de um sistema, ou apontada para outra:** nenhum código roda nas fichas; as daquele sistema e a
+  volta dele deixam de ser servidas na leitura e voltam quando a usina é ligada de novo (acima). A limpeza não as
+  apaga por isso.
 - **A limpeza** (de vez em quando, depois de uma gravação): a marca de remoção com mais de 30 dias; a ficha do
   dispositivo ausente há mais de 180 dias; a ficha do meuPlano de nó solto que não chega há mais de 30 dias. Apagar
   não é avisado: a leitura inteira periódica absorve.

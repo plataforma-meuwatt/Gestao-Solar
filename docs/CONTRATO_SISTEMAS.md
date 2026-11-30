@@ -339,6 +339,11 @@ mudou depois (também as removidas). `de=outros` (o padrão) deixa de fora as de
 pertence AGORA (`gd`, `codigo`, `tipo`, `ativo`, `meuwatt: {ref}`). 401, 403, 503, **404** (a usina) e **422** (um
 parâmetro fora do formato).
 
+**A ficha vale enquanto a usina está ligada ao sistema que a gravou.** Desligada a usina de um sistema (ou apontada
+para outra), ele recebe 404 e não consegue mais atualizar nem remover: as fichas e a volta dele naquela usina deixam de
+ser servidas (nas revisões, nas fichas da usina e na leitura da equipe), sem apagar nada, e voltam como estavam quando
+a usina é ligada de novo.
+
 ### A equipe da O&M lê a ficha de um dispositivo
 
 `GET /api/empresa/usinas/{usina_id}/dispositivos/{gd}/ficha` (o gerente) e
