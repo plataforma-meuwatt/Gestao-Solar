@@ -43,6 +43,7 @@ from app.api.v1 import (
     empresa,
     empresa_automacoes,
     empresa_dispositivos,
+    empresa_fichas,
     energia,
     equipamentos,
     exportacao,
@@ -337,6 +338,8 @@ app.include_router(interno_sistemas.router)
 app.include_router(interno_mapa_itens.router)
 app.include_router(interno_dispositivos.router)
 app.include_router(interno_fichas.router)
+app.include_router(empresa_fichas.router)
+app.include_router(empresa_fichas.router_tecnico)
 app.include_router(documents.router)
 app.include_router(energia.router)
 app.include_router(exportacao.router)
