@@ -20,6 +20,9 @@ A regra, inteira (o contrato para quem grava e para quem lê está em `docs/CONT
 - **A ficha do meuPlano fica presa ao NÓ** (`no_id`), não ao dispositivo: quem a liga à posição é a leitura, pelo nó
   que o dispositivo tem na hora. Trocar ou soltar um nó não toca em ficha nenhuma; a ficha do nó solto não é servida e
   volta sozinha quando o nó é ligado de novo.
+- **A ficha vale enquanto a usina está ligada ao sistema que a gravou** (`mw_plant_slug`, `mp_usina_id`, `tv_codigo`).
+  Desligada a usina daquele sistema (ou apontada para outra), ele não consegue mais regravar nem remover: as fichas e a
+  volta dele deixam de ser servidas na LEITURA, sem apagar nada, e voltam como estavam quando a usina é ligada de novo.
 - **Nada daqui mexe no índice:** estas funções nunca escrevem em `gs_device_links` nem em `gs_plant_links`.
 
 Tudo nasce desligado (`FICHAS_GRAVAR`, `FICHAS_LER`).
@@ -485,6 +488,13 @@ def pulsar(db: Session, quem: str, gs_ids: list[int], agora: datetime | None = N
 
 # ── a leitura da máquina ──────────────────────────────────────────────────────────────────────────────────────────────
 
+def _ligados(usina) -> list[str]:
+    """Os sistemas a que a usina está ligada AGORA (`usina` é a `PlantLink` ou uma linha com as colunas de
+    `DA_USINA`). A ficha e a volta de um sistema que não está aqui não são servidas: a usina foi desligada dele (ou
+    apontada para outra), ele responde 404 na porta e não tem mais como atualizar nem remover o que deixou."""
+    return [s for s, coluna in DA_USINA.items() if getattr(usina, coluna) is not None]
+
+
 def voltas(db: Session, plant_ids: list[int], menos: str | None = None) -> dict[int, dict]:
     """A volta de cada sistema em cada usina: `{usina: {sistema: {...}}}`. Não diz "vencida": quem lê faz a conta com
     o `lido_em` e o relógio dele. `menos` tira o sistema que pergunta."""
@@ -494,7 +504,13 @@ def voltas(db: Session, plant_ids: list[int], menos: str | None = None) -> dict[
     consulta = select(_VOLTAS).where(_VOLTAS.c.plant_link_id.in_(plant_ids))
     if menos is not None:
         consulta = consulta.where(_VOLTAS.c.sistema != menos)
+    # a volta do sistema de que a usina foi desligada não é servida: para quem lê, ele não acompanha mais esta usina
+    ligados = {u.id: _ligados(u) for u in db.execute(
+        select(PlantLink.id, *(getattr(PlantLink, coluna) for coluna in DA_USINA.values()))
+        .where(PlantLink.id.in_(plant_ids))).all()}
     for x in db.execute(consulta.order_by(_VOLTAS.c.plant_link_id, _VOLTAS.c.sistema)).all():
+        if x.sistema not in ligados.get(x.plant_link_id, ()):
+            continue
         volta = {"ultima_volta_em": iso(x.ultima_volta_em), "vence_s": VENCE_S.get(x.sistema)}
         if x.sistema in VENCE_EVENTO_S:
             volta |= {"ultimo_evento_em": iso(x.ultimo_evento_em), "vence_evento_s": VENCE_EVENTO_S[x.sistema]}
@@ -536,15 +552,21 @@ def da_usina(db: Session, usina: PlantLink, quem: str, de: str, sistema: str | N
     """As fichas de uma usina para o sistema `quem`. Sem `desde_rev`, a leitura INTEIRA (só as vivas); com ele, o que
     mudou depois (também as removidas). `de` = `outros` deixa de fora as do próprio sistema. Cada ficha vem com o
     dispositivo a que pertence AGORA: a do meuPlano é ligada pelo nó; a do nó solto fica fora da leitura inteira e,
-    na parcial, vem como removida, sem dispositivo."""
+    na parcial, vem como removida, sem dispositivo. A ficha do sistema de que a usina foi DESLIGADA fica fora da
+    leitura inteira e, na parcial, vem como removida (no dispositivo dela, sem a ficha); ligada de novo, volta como
+    estava."""
     from app.api.v1.interno_sistemas import codigo, codigo_do_dispositivo
 
+    ligados = _ligados(usina)
     consulta = select(_FICHAS).where(_FICHAS.c.plant_link_id == usina.id)
     if de != "todas":
         consulta = consulta.where(_FICHAS.c.sistema != quem)
     if sistema is not None:
         consulta = consulta.where(_FICHAS.c.sistema == sistema)
-    consulta = consulta.where(_FICHAS.c.rev > desde_rev if desde_rev is not None else _FICHAS.c.removida.is_(False))
+    if desde_rev is not None:
+        consulta = consulta.where(_FICHAS.c.rev > desde_rev)
+    else:
+        consulta = consulta.where(_FICHAS.c.removida.is_(False), _FICHAS.c.sistema.in_(ligados))
     linhas = db.execute(consulta.order_by(_FICHAS.c.rev).limit(limite + 1)).all()   # UMA instrução: nada é pulado
     mais = len(linhas) > limite
     linhas = linhas[:limite]
@@ -564,11 +586,12 @@ def da_usina(db: Session, usina: PlantLink, quem: str, de: str, sistema: str | N
 
     fichas = []
     for x in linhas:
-        comum = {"sistema": x.sistema, "rev": x.rev, "removida": bool(x.removida),
+        fora = bool(x.removida) or x.sistema not in ligados    # a do sistema desligado da usina: como removida
+        comum = {"sistema": x.sistema, "rev": x.rev, "removida": fora,
                  "recebida_em": iso(x.recebida_em), "mudou_em": iso(x.mudou_em)}
         if x.device_link_id is None and x.no_id is None:   # a ficha da usina
             fichas.append({"gd": None, "codigo": None, "tipo": USINA, "ativo": True, **comum,
-                           "ficha": None if x.removida else envelope(x, None)})
+                           "ficha": None if fora else envelope(x, None)})
             continue
         d = por_no.get(x.no_id) if x.no_id is not None else por_id.get(x.device_link_id)
         if d is None:                                      # o nó não está em dispositivo nenhum desta usina agora
@@ -580,7 +603,7 @@ def da_usina(db: Session, usina: PlantLink, quem: str, de: str, sistema: str | N
                 "meuwatt": {"ref": d.mw_ref} if d.mw_ref else None}
         if quem == "meuplano":
             item["meuplano"] = {"node_id": d.mp_node_id} if d.mp_node_id is not None else None
-        fichas.append({**item, **comum, "ficha": None if x.removida else envelope(x, d)})
+        fichas.append({**item, **comum, "ficha": None if fora else envelope(x, d)})
     return {"usina": {"gs": usina.id, "codigo": codigo(usina.id)}, "fichas": fichas, "rev_ate": rev_ate, "mais": mais,
             "voltas": voltas(db, [usina.id], menos=quem if de != "todas" else None)[usina.id]}
 
@@ -597,7 +620,8 @@ def _velha(quando: datetime | None, limite_s: int | None, agora: datetime) -> bo
 def do_dispositivo(db: Session, usina: PlantLink, linha: DeviceLink, agora: datetime | None = None) -> dict:
     """Tudo o que se sabe de um dispositivo, para a pessoa da O&M: a identidade (do GS, lida agora), as fichas vivas
     de cada sistema, as fichas da usina e quem ainda não mandou ficha. Sem dono, endereço nem coordenada da usina.
-    `stale` = a rotina daquele sistema não deu a volta no prazo; `event_stale` = o caminho rápido dele não pulsou."""
+    `stale` = a rotina daquele sistema não deu a volta no prazo; `event_stale` = o caminho rápido dele não pulsou.
+    Só entram as fichas dos sistemas a que a usina está ligada agora."""
     from app.api.v1.interno_sistemas import codigo, codigo_do_dispositivo
 
     agora = _utc(agora or datetime.now(UTC))
@@ -607,7 +631,8 @@ def do_dispositivo(db: Session, usina: PlantLink, linha: DeviceLink, agora: date
     do_no = _FICHAS.c.device_link_id == linha.id
     if linha.mp_node_id is not None:
         do_no = or_(do_no, _FICHAS.c.no_id == linha.mp_node_id)
-    vivas = (_FICHAS.c.plant_link_id == usina.id, _FICHAS.c.removida.is_(False))
+    vivas = (_FICHAS.c.plant_link_id == usina.id, _FICHAS.c.removida.is_(False),
+             _FICHAS.c.sistema.in_(_ligados(usina)))
     dele = db.execute(select(_FICHAS).where(*vivas, do_no).order_by(_FICHAS.c.sistema)).all()
     da_planta = db.execute(select(_FICHAS).where(*vivas, _FICHAS.c.ref == USINA).order_by(_FICHAS.c.sistema)).all()
     volta = {x.sistema: x for x in db.execute(select(_VOLTAS).where(_VOLTAS.c.plant_link_id == usina.id)).all()}

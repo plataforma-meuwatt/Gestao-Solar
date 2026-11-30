@@ -822,6 +822,84 @@ def test_o_no_solto_some_e_volta_sem_o_meuplano_gravar_de_novo(http, dois, db):
     assert db.get(DeviceCardRev, 1).rev == 2
 
 
+def _ligar(db, usina, **campos) -> None:
+    """O que as telas do GS fazem ao ligar, desligar ou reapontar a usina num sistema (`empresa.py`,
+    `interno_termovision.desligar_mapa`): só o campo da usina muda, nenhuma ficha é tocada."""
+    for campo, valor in campos.items():
+        setattr(usina, campo, valor)
+    db.commit()
+
+
+def test_o_mapa_da_usina_cobre_todo_sistema_que_grava():
+    from app.api.v1.interno_sistemas import REFERENCIA
+    assert fichas.DA_USINA == REFERENCIA                    # um sistema fora do mapa teria as fichas dele escondidas
+
+
+def test_a_usina_desligada_do_meuplano_nao_serve_mais_as_fichas_dele(http, cheia, db):
+    ib, gd = cheia["ib"], cheia["gd"]
+    antes = _ler(http, ib)
+    assert [f["rev"] for f in antes["fichas"]] == [4, 5, 6] and set(antes["voltas"]) == {"meuplano"}
+    volta_antes = _volta(db, ib, "meuplano").ultima_volta_em
+
+    _ligar(db, ib, mp_usina_id=None)                       # a pessoa desligou a usina do meuPlano
+    # o meuPlano não consegue mais gravar nem remover (por isso a leitura é que tem de parar de servir)
+    assert _put(http, ib, [_fora("node:88213", em=_t(1))], "meuplano").status_code == 404
+    inteira = _ler(http, ib)                               # nem as dos nós nem a da usina; e a volta dele some
+    assert (inteira["fichas"], inteira["rev_ate"], inteira["mais"], inteira["voltas"]) == ([], 0, False, {})
+    da_frota = http.get(REVISOES, headers=_h()).json()["usinas"][0]
+    assert da_frota["gs"] == ib.id and da_frota["voltas"] == {}     # "o meuPlano não acompanha esta usina"
+    todas = _ler(http, ib, de="todas")                     # as do meuWatt seguem como estavam
+    assert [f["rev"] for f in todas["fichas"]] == [1, 2, 3] and set(todas["voltas"]) == {"meuwatt"}
+    assert _ler(http, ib, sistema="meuplano")["fichas"] == []
+    # na parcial vêm como removidas, cada uma no dispositivo dela, sem a ficha (quem lê pelo `rev` tira o que guardou)
+    parcial = _ler(http, ib, desde_rev=3)
+    assert [(f["sistema"], f["rev"], f["gd"], f["tipo"], f["removida"], f["ficha"]) for f in parcial["fichas"]] == [
+        ("meuplano", 4, gd["inv:412"], "inversor", True, None), ("meuplano", 5, gd["str:412:5"], "string", True, None),
+        ("meuplano", 6, None, "usina", True, None)]
+    assert parcial["rev_ate"] == 6 and parcial["voltas"] == {}
+    # nada foi apagado nem regravado
+    assert db.get(DeviceCardRev, 1).rev == 6 and db.query(DeviceCard).filter_by(removida=False).count() == 6
+    assert _guardada(db, "node:88213", "meuplano").fatos == {"work_in_progress": True}
+
+    _ligar(db, ib, mp_usina_id=7)                          # ligada de novo: tudo volta, sem o meuPlano gravar
+    depois = _ler(http, ib)
+    assert depois["fichas"] == antes["fichas"] and depois["rev_ate"] == 6
+    assert depois["voltas"] == antes["voltas"] and _volta(db, ib, "meuplano").ultima_volta_em == volta_antes
+    assert http.get(REVISOES, headers=_h()).json()["usinas"][0]["voltas"] == antes["voltas"]
+    assert db.get(DeviceCardRev, 1).rev == 6
+
+
+def test_a_usina_desligada_do_termovision_nao_serve_mais_as_fichas_dele(http, cheia, db, monkeypatch):
+    ib = cheia["ib"]
+    monkeypatch.setattr(get_settings(), "fichas_sistemas", "meuwatt,meuplano,termovision")
+    assert _put(http, ib, [_fi("inv:412", {"last_flight_date": "2026-11-03"}),
+                           _fi("usina", {"flights_count": 1})], "termovision").json()["aceitas"] == 2   # rev 7 e 8
+    antes = _ler(http, ib, sistema="termovision")
+    assert [f["rev"] for f in antes["fichas"]] == [7, 8]
+    assert antes["voltas"]["termovision"]["vence_s"] is None      # a ficha do TermoVision nunca vence pelo tempo...
+
+    _ligar(db, ib, tv_codigo=None)                         # `desligar_mapa`
+    depois = _ler(http, ib)                                # ...então sem isto seria servida como viva para sempre
+    assert [f["rev"] for f in depois["fichas"]] == [4, 5, 6] and set(depois["voltas"]) == {"meuplano"}
+    assert _ler(http, ib, sistema="termovision")["fichas"] == []
+    assert set(http.get(REVISOES, headers=_h()).json()["usinas"][0]["voltas"]) == {"meuplano"}
+    parcial = _ler(http, ib, desde_rev=6)
+    assert [(f["rev"], f["removida"], f["ficha"]) for f in parcial["fichas"]] == [(7, True, None), (8, True, None)]
+
+    _ligar(db, ib, tv_codigo="dv96wz32")                   # ligada de novo, sem gravação nova
+    assert _ler(http, ib, sistema="termovision")["fichas"] == antes["fichas"]
+    assert set(_ler(http, ib)["voltas"]) == {"meuplano", "termovision"} and db.get(DeviceCardRev, 1).rev == 8
+
+
+def test_a_usina_reapontada_no_meuplano_nao_leva_nem_deixa_ficha(http, cheia, db):
+    ib, so_mp = cheia["ib"], cheia["so_mp"]
+    _ligar(db, so_mp, mw_plant_slug="so-mp")               # o meuWatt lê as duas
+    _ligar(db, ib, mp_usina_id=None)                       # a usina 7 do meuPlano passa a ser a outra usina do GS
+    _ligar(db, so_mp, mp_usina_id=7)
+    assert (_ler(http, ib)["fichas"], _ler(http, ib)["voltas"]) == ([], {})   # a antiga não guarda a ficha da usina
+    assert (_ler(http, so_mp)["fichas"], _ler(http, so_mp)["voltas"]) == ([], {})   # e a nova não herda nada
+
+
 def test_a_ficha_do_dispositivo_ausente_e_servida_como_ausente(http, c, db):
     assert _put(http, c["ib"], [_fi("rele:7", {"relay_role": "protection"})]).json()["aceitas"] == 1
     assert http.put(_disp(c["ib"]), headers=_h(), json={"dispositivos": LISTA[:4]}).json()["ausentes"] == 1

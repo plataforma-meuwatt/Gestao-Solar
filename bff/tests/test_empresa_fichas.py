@@ -223,6 +223,45 @@ def test_a_volta_velha_e_o_pulso_velho(http, c, db):
     assert (em_dia["system"], em_dia["event_stale"], vencido["event_stale"]) == ("meuplano", False, True)
 
 
+def test_a_usina_desligada_de_um_sistema_nao_mostra_mais_as_fichas_dele(http, c, db):
+    ib, inv = c["ib"], c["inv"]
+    _gravar(db, ib, "meuwatt", [_fi("inv:412", {"down": True}), _fi("usina", {"collector_online": True})])
+    _gravar(db, ib, "meuplano", [_fi("node:88213", {"work_in_progress": True}),
+                                 _fi("usina", {"work_in_progress": True})], evento=True)
+    _gravar(db, ib, "termovision", [_fi("inv:412", {"last_flight_date": "2026-11-03"}),
+                                    _fi("usina", {"flights_count": 1})])
+
+    def ler() -> dict:
+        r = http.get(_url(ib, inv), headers=_gerente(c))
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def sistemas(corpo) -> tuple:
+        return [x["system"] for x in corpo["cards"]], [x["system"] for x in corpo["plant_cards"]]
+
+    antes = ler()
+    assert sistemas(antes) == (["meuplano", "meuwatt", "termovision"], ["meuplano", "meuwatt", "termovision"])
+    assert antes["cards"][2]["stale"] is False              # a do TermoVision nunca vence pelo tempo
+
+    ib.mp_usina_id = None                                  # a pessoa desligou a usina do meuPlano
+    db.commit()
+    sem_mp = ler()
+    assert sistemas(sem_mp) == (["meuwatt", "termovision"], ["meuwatt", "termovision"])
+    assert sem_mp["plant"]["meuplano"] is None and sem_mp["no_card_from"] == ["meuplano"]
+    ib.mp_usina_id = 7                                     # ligada de novo: volta como estava, sem gravação nova
+    db.commit()
+    assert sistemas(ler()) == sistemas(antes) and ler()["cards"][0]["card"] == antes["cards"][0]["card"]
+    assert ler()["plant_cards"][0]["card"] == antes["plant_cards"][0]["card"]
+
+    ib.tv_codigo = None                                    # o mesmo com o TermoVision (`desligar_mapa`)
+    db.commit()
+    assert sistemas(ler()) == (["meuplano", "meuwatt"], ["meuplano", "meuwatt"])
+    ib.tv_codigo = "dv96wz32"
+    db.commit()
+    assert ler()["cards"][2]["card"] == antes["cards"][2]["card"]
+    assert ler()["plant_cards"][2]["card"] == antes["plant_cards"][2]["card"]
+
+
 def test_a_outra_empresa_o_dispositivo_de_outra_usina_e_o_desligado(http, c, db, monkeypatch):
     ib, inv = c["ib"], c["inv"]
     de_b = {"Authorization": f"Bearer {criar_token_empresa(c['gerente_b'].id)[0]}"}
