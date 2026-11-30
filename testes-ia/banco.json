@@ -3507,5 +3507,100 @@
       "esqueci_a_senha"
     ],
     "origem": "log #780"
+  },
+  {
+    "frase": "O rele da uc2 caiu e tem trip 47 e outros veja se acha",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #179"
+  },
+  {
+    "frase": "E hoje teve trip ?",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #181"
+  },
+  {
+    "frase": "Veja se tem tracker parado em ibitinga",
+    "espera": [
+      "usina_helper_catalogo",
+      "usina_helper"
+    ],
+    "origem": "log #466"
+  },
+  {
+    "frase": "Monte um grafico da temperatura do trafo 2 de pirapozinho do dia de hoje",
+    "espera": [
+      "procurar_consulta",
+      "grafico_de_series"
+    ],
+    "origem": "log #544"
+  },
+  {
+    "frase": "Gere um grafico da potencia do rele com a potencia dos inversores de pirapozinho do skid 1",
+    "espera": [
+      "procurar_consulta",
+      "grafico_de_series"
+    ],
+    "origem": "log #546"
+  },
+  {
+    "frase": "Plote o grafico da string 1 do inversor 1 do skid 1 com a string 10 do inversor 2 do skid 3 de pirapozinho do dia de hoje",
+    "espera": [
+      "procurar_consulta",
+      "grafico_de_series"
+    ],
+    "origem": "log #552"
+  },
+  {
+    "frase": "Informações para o meuPLano\nO que mais conhece de elétrica de usina solar e pode ajudar em casos mais graves é o Thiago, mas ele nao tem um valor fixo \nDepois dele, vem o Mizael \nO MIzal é eletricista da Cemig, pode ajudar em coisas simples e médias \no valor é de R$250,00, mas pode aumentar de acordo com o tempo necessário para resolver",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #621"
+  },
+  {
+    "frase": "Acrescente um tarefa na OS 2042, verificar os conectores das strings da MPPT 6 do lado dos módulos e nos bornes do inversor; substituir todos os conectores no lado do inversor.",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #659"
+  },
+  {
+    "frase": "os inversores de pirapozinho estão comunicando e funcionando?",
+    "espera": [
+      "usina_helper"
+    ],
+    "origem": "log #686"
+  },
+  {
+    "frase": "me mostre o diagrama unifilar de porto ferreira",
+    "espera": [
+      "diagrama_unifilar"
+    ],
+    "origem": "log #691"
+  },
+  {
+    "frase": "Grave em algum lugar que você cadastra dicas\nO material para filtro de ventiladores se chama Filtral, Manta de Polietileno Expandido ou Manta de Poliuretano.\nPara comprar tem que especificar o grau de proteção IP 54 ou 55 e tem que ser atóxica",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #776"
+  },
+  {
+    "frase": "Qual a senha do cadeado de pirapozinho",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #782"
+  },
+  {
+    "frase": "Como está a UFV Pereiras",
+    "espera": [
+      "geracao"
+    ],
+    "origem": "log #787"
   }
 ]
