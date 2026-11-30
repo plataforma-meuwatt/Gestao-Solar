@@ -14,16 +14,26 @@ lista (o que nasce, o que muda, o que fica ausente, o que recusa) está em `serv
 
 Quem manda a lista é só o meuWatt (transformadores e inversores); quem liga nós é só o meuPlano; os dois leem. Uma
 linha no Registro de acessos por sistema, usina e hora.
+
+O dispositivo que NASCE no GS (fase 5, 30/11/2026; a regra em `services/nascimentos.py`): o meuWatt busca os que
+aguardam e devolve o resultado, e a lista dele passa pela guarda da foto.
+
+- `GET /maquina/dispositivos/nascimentos`: os que aguardam, nas usinas ligadas a quem chama.
+- `PUT /maquina/dispositivos/nascimentos/{gd}`: criado (com a referência de lá) ou recusado (com a frase de lá).
+- a guarda da foto, no `PUT …/dispositivos`: com nascimento aguardando na usina, a lista que traz referência que o GS
+  não conhece é 409 com os números que aguardam, e nada é gravado.
 """
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.v1.interno_sistemas import _NAO, NOMES, REFERENCIA, codigo, codigo_do_dispositivo, sistema
+from app.api.v1.interno_sistemas import _NAO, NOMES, REFERENCIA, RefMeuWatt, codigo, codigo_do_dispositivo, sistema
 from app.core.db import get_db
 from app.models.plant import DeviceLink, PlantLink
-from app.services import acessos, dispositivos
+from app.services import acessos, dados_da_usina, dispositivos, nascimentos
 
 router = APIRouter(prefix="/api/v1/interno/maquina", tags=["interno · sistemas da família"])
 
@@ -160,6 +170,17 @@ def gravar_dispositivos(gs: int, body: ListaIn, request: Request, db: Session = 
         dispositivos.conferir(quem, itens)
     except dispositivos.ListaInvalida as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    # a guarda da foto: com nascimento aguardando nesta usina, a referência que o GS não conhece pode ser a do
+    # dispositivo que nasceu lá e cujo resultado não chegou aqui; gravá-la daria a ele um segundo número. Só lê, e a
+    # usina sem nascimento aguardando segue direto
+    abertos, novas = nascimentos.seguram_a_foto(db, quem, usina, [d["ref"] for d in itens])
+    if abertos and novas:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "mensagem": "Há dispositivo cadastrado no Gestão Solar esperando nascer nesta usina ("
+                        + ", ".join(codigo_do_dispositivo(gd) for gd in abertos) + "), e a lista trouxe referência que "
+                        "o GS não conhece (" + ", ".join(novas[:20]) + ("…" if len(novas) > 20 else "") + "): devolva "
+                        "antes o resultado de cada nascimento. Nada foi gravado.",
+            "nascimentos_abertos": abertos})
     acessos.registrar(db, request, acao="gravacao", sistema=quem, agrupar_s=3600,
                       motivo=f"{NOMES[quem]} gravou pela porta da máquina (só a chave, sem pessoa): os dispositivos da "
                              f"usina {codigo(usina.id)}")
@@ -202,3 +223,127 @@ def ligar_nos(gs: int, body: NosIn, request: Request, db: Session = Depends(get_
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Outro pedido ligou os mesmos nós agora: nada foi gravado, mande de novo.") from None
     return NosLigadosOut(dispositivos=_saida(db, quem, usina), **feito)
+
+
+# --------------------------------------------------------------------------- o dispositivo que nasce no GS
+#: a recusa (403) de quem tem usina no GS mas ainda não recebe dispositivo criado aqui
+_SO_NASCE_NO_MEUWATT = "O Gestão Solar ainda não cria dispositivo no {nome}: por enquanto, só no meuWatt."
+
+
+class UsinaDoNascimento(BaseModel):
+    gs: int
+    meuwatt: RefMeuWatt
+
+
+class PaiDoNascimento(BaseModel):
+    #: o número do pai no GS e a referência dele no meuWatt (o inversor da string)
+    gd: int
+    meuwatt: RefDoDispositivo
+
+
+class NascimentoDaMaquina(BaseModel):
+    #: o número que o dispositivo JÁ tem no GS: o sistema o guarda ao lado do registro que criar
+    gd: int
+    usina: UsinaDoNascimento
+    tipo: str
+    nome: str
+    pai: PaiDoNascimento | None
+    #: o que o tipo pede (`services/nascimentos.py`): o endereço e as constantes do medidor, a entrada da string
+    atributos: dict
+
+
+class NascimentosDaMaquina(BaseModel):
+    #: este GS recusa a lista com referência desconhecida enquanto há nascimento aguardando (a guarda da foto). O
+    #: sistema só processa nascimento de um GS que diga isto
+    guarda_da_foto: Literal[True] = True
+    nascimentos: list[NascimentoDaMaquina]
+
+
+class ResultadoIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    resultado: Literal["criado", "recusado"]
+    #: no criado: a referência do registro que o sistema criou, na grafia padrão (`ssu:31`, `str:111:7`)
+    ref: str | None = Field(default=None, min_length=1, max_length=60)
+    #: no recusado: o status que a regra de lá deu (4xx) e a frase, que vai à tela do gerente como veio
+    status: int | None = Field(default=None, ge=400, le=499)
+    motivo: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def _par(self) -> "ResultadoIn":
+        if self.resultado == "criado" and (self.ref is None or self.status is not None or self.motivo is not None):
+            raise ValueError("o criado vem com a ref, e só com ela")
+        if self.resultado == "recusado" and (self.status is None or self.motivo is None or self.ref is not None):
+            raise ValueError("o recusado vem com o status e o motivo, e só com eles")
+        return self
+
+
+class ResultadoOut(BaseModel):
+    gd: int
+    codigo: str
+    #: como o pedido ficou no GS: criado ou recusado
+    estado: str
+    #: a referência do dispositivo no sistema; nula no recusado
+    ref: str | None
+
+
+def _quem_recebe(request: Request) -> str:
+    """Quem chama (pela chave), que tem de ser um sistema em que o GS cria dispositivo."""
+    quem = sistema(request)
+    if quem not in REFERENCIA:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Este sistema usa as usinas do GS: não tem usina ligada a ele.")
+    if quem not in nascimentos.SISTEMAS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _SO_NASCE_NO_MEUWATT.format(nome=NOMES[quem]))
+    return quem
+
+
+@router.get("/dispositivos/nascimentos", response_model=NascimentosDaMaquina)
+def nascimentos_que_aguardam(request: Request, db: Session = Depends(get_db)) -> NascimentosDaMaquina:
+    """Os dispositivos cadastrados no GS que aguardam nascer no sistema que chama, só nas usinas ligadas a ele, na ordem
+    do número. O recusado sai daqui até a pessoa corrigir; o cancelado e o criado não voltam."""
+    quem = _quem_recebe(request)
+    acessos.registrar(db, request, acao="leitura", sistema=quem, agrupar_s=3600,
+                      motivo=f"{NOMES[quem]} leu pela porta da máquina (só a chave, sem pessoa): os dispositivos "
+                             "cadastrados no GS que aguardam nascer nele")
+    return NascimentosDaMaquina(nascimentos=[
+        NascimentoDaMaquina(
+            gd=d.id, usina=UsinaDoNascimento(gs=u.id, meuwatt=RefMeuWatt(slug=u.mw_plant_slug)), tipo=d.tipo,
+            nome=d.nome, atributos=n.atributos,
+            pai=PaiDoNascimento(gd=pai.id, meuwatt=RefDoDispositivo(ref=pai.mw_ref)) if pai is not None else None)
+        for n, d, u, pai in nascimentos.pendentes(db, quem)])
+
+
+@router.put("/dispositivos/nascimentos/{gd}", response_model=ResultadoOut)
+def resultado_do_nascimento(gd: int, body: ResultadoIn, request: Request, db: Session = Depends(get_db)
+                            ) -> ResultadoOut:
+    """O que o sistema fez com o pedido. Criado: o dispositivo ganha a referência de lá (a mesma de novo é 200 sem
+    mudar). Recusado: a frase fica para o gerente e o pedido sai da lista até ele corrigir. 404 para o número que não é
+    de pedido do sistema que chama; 410 para o cancelado. Grava só a coluna DELE no dispositivo."""
+    quem = _quem_recebe(request)
+    try:
+        feito = nascimentos.resultado(
+            db, quem, gd, criado=body.ref if body.resultado == "criado" else None,
+            recusa=(body.status, " ".join(body.motivo.split())) if body.resultado == "recusado" else None)
+        if feito is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, _NAO)
+        pedido, linha, era = feito
+        if era is not None:
+            usina = db.get(PlantLink, pedido.plant_link_id)
+            quem_e = f"{codigo_do_dispositivo(linha.id)} {linha.nome}: "
+            dados_da_usina.historico(
+                db, usina, "nascimento_de_dispositivo", quem_e + era,
+                quem_e + (f"criado no {NOMES[quem]} ({linha.mw_ref})" if pedido.estado == nascimentos.CRIADO
+                          else f"recusado pelo {NOMES[quem]} ({pedido.recusa_status}): {pedido.motivo}"),
+                por=None, sistema=quem)
+        db.commit()
+    except nascimentos.Recusa as exc:
+        db.rollback()
+        raise HTTPException(exc.status, str(exc)) from exc
+    except IntegrityError:                                 # a mesma referência entrou por outro pedido, agora
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Outro pedido gravou a mesma referência agora: nada foi gravado, mande de novo.") from None
+    if era is not None:
+        acessos.registrar(db, request, acao="gravacao", sistema=quem, agrupar_s=3600,
+                          motivo=f"{NOMES[quem]} gravou pela porta da máquina (só a chave, sem pessoa): o resultado dos "
+                                 f"dispositivos cadastrados no GS, usina {codigo(pedido.plant_link_id)}")
+    return ResultadoOut(gd=linha.id, codigo=codigo_do_dispositivo(linha.id), estado=pedido.estado, ref=linha.mw_ref)

@@ -12,8 +12,17 @@ usina com quem fez.
 - `PUT /api/empresa/usinas/{id}/dispositivos/nos`
 
 Quem pode: o mesmo da tela Dados (o gerente da O&M da usina; `gestor_empresa_atual` + a usina no escopo da empresa).
+
+O dispositivo que NASCE no GS (fase 5, 30/11/2026; só a API nesta fatia, ainda sem tela): o gerente cadastra o medidor
+da fronteira ou a string que ainda não existe no meuWatt, e o meuWatt busca e cria (`services/nascimentos.py`).
+
+- `GET /api/empresa/usinas/{id}/dispositivos/nascimentos`: os cadastros da usina, com o estado e a frase da recusa
+- `POST /api/empresa/usinas/{id}/dispositivos/nascimentos`: cadastra (fica aguardando o meuWatt)
+- `PUT /api/empresa/usinas/{id}/dispositivos/nascimentos/{gd}`: corrige o recusado, que volta a aguardar
+- `DELETE /api/empresa/usinas/{id}/dispositivos/nascimentos/{gd}`: cancela o que ainda não nasceu
 """
 import logging
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -24,9 +33,9 @@ from sqlalchemy.orm import Session
 from app.api.v1.interno_sistemas import codigo, codigo_do_dispositivo
 from app.core.db import get_db
 from app.core.security import gestor_empresa_atual
-from app.models.plant import DeviceLink, PlantLink
+from app.models.plant import DeviceLink, Nascimento, PlantLink
 from app.models.user import User
-from app.services import dados_da_usina, dispositivos, integracoes, sugestao_de_nos
+from app.services import dados_da_usina, dispositivos, integracoes, nascimentos, sugestao_de_nos
 from app.services import empresas as svc
 
 log = logging.getLogger(__name__)
@@ -279,3 +288,121 @@ async def gravar_nos_da_usina(usina_id: int, body: NosIn, db: Session = Depends(
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Outra pessoa ligou os mesmos nós agora: nada foi gravado. Abra de novo e confira.") from None
     return _montar(usina, dispositivos.todos_da_usina(db, usina), nos, aviso)
+
+
+# --------------------------------------------------------------------------- o dispositivo que nasce no GS
+class NascimentoIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    #: `medidor_ssu` ou `string` (`nascimentos.TIPOS_LIBERADOS`); os outros tipos são recusados
+    tipo: str = Field(max_length=20)
+    #: o nome do medidor. Na string não se escolhe: é sempre "String <numero>"
+    nome: str | None = Field(default=None, max_length=160)
+    #: o `gd` do inversor da string; no medidor, nulo (é da usina)
+    pai: int | None = None
+    #: o que o tipo pede: `{modelo, ip, porta, slave_id, wh_por_pulso, rtc, rtp}` no medidor;
+    #: `{numero, modulo, quantidade_modulos}` na string
+    atributos: dict
+
+
+class NascimentoCorrigidoIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    nome: str | None = Field(default=None, max_length=160)
+    pai: int | None = None
+    atributos: dict
+
+
+class NascimentoOut(BaseModel):
+    #: o número do dispositivo no GS, que ele já tem antes de nascer no meuWatt
+    gd: int
+    codigo: str
+    tipo: str
+    nome: str
+    #: o `gd` do pai (o inversor da string), ou nulo
+    pai: int | None
+    atributos: dict
+    #: aguardando (o meuWatt ainda não buscou), criado, recusado (com `motivo`) ou cancelado
+    estado: str
+    #: a referência no meuWatt, depois de criado (`ssu:31`, `str:111:7`)
+    ref: str | None
+    #: só no recusado: a frase do meuWatt, como veio, e o status que ele deu
+    motivo: str | None
+    recusa_status: int | None
+    criado_em: datetime
+    atualizado_em: datetime
+
+
+class NascimentosOut(BaseModel):
+    nascimentos: list[NascimentoOut]
+
+
+def _nascimento(pedido: Nascimento, linha: DeviceLink) -> NascimentoOut:
+    return NascimentoOut(gd=linha.id, codigo=codigo_do_dispositivo(linha.id), tipo=linha.tipo, nome=linha.nome,
+                         pai=linha.pai_id, atributos=pedido.atributos, estado=pedido.estado, ref=linha.mw_ref,
+                         motivo=pedido.motivo, recusa_status=pedido.recusa_status, criado_em=pedido.criado_em,
+                         atualizado_em=pedido.atualizado_em)
+
+
+def _no_historico(db: Session, usina: PlantLink, linha: DeviceLink, antes: str | None, depois: str, gerente: User
+                  ) -> None:
+    quem = f"{codigo_do_dispositivo(linha.id)} {linha.nome}: "
+    dados_da_usina.historico(db, usina, "nascimento_de_dispositivo", quem + antes if antes else None, quem + depois,
+                             por=gerente, sistema="gs")
+
+
+@router.get("/usinas/{usina_id}/dispositivos/nascimentos", response_model=NascimentosOut)
+def nascimentos_da_usina(usina_id: int, db: Session = Depends(get_db),
+                         gerente: User = Depends(gestor_empresa_atual)) -> NascimentosOut:
+    """Os dispositivos cadastrados no GS para nascer no meuWatt, em qualquer estado, na ordem do número."""
+    usina = _usina(db, gerente, usina_id)
+    return NascimentosOut(nascimentos=[_nascimento(n, d) for n, d in nascimentos.da_usina(db, usina)])
+
+
+@router.post("/usinas/{usina_id}/dispositivos/nascimentos", response_model=NascimentoOut,
+             status_code=status.HTTP_201_CREATED)
+def cadastrar_nascimento(usina_id: int, body: NascimentoIn, db: Session = Depends(get_db),
+                         gerente: User = Depends(gestor_empresa_atual)) -> NascimentoOut:
+    """O gerente cadastra o medidor da fronteira ou a string que ainda não existe no meuWatt. O dispositivo ganha o
+    número do GS na hora e fica aguardando: o meuWatt busca, cria e devolve a referência (ou a recusa, com a frase)."""
+    usina = _usina(db, gerente, usina_id)
+    try:
+        pedido, linha = nascimentos.criar(db, usina, tipo=body.tipo, nome=body.nome, pai_gd=body.pai,
+                                          atributos=body.atributos, por=gerente)
+        _no_historico(db, usina, linha, None, "cadastrado no GS, aguardando nascer no meuWatt", gerente)
+        db.commit()
+    except nascimentos.Recusa as exc:
+        db.rollback()
+        raise HTTPException(exc.status, str(exc)) from exc
+    return _nascimento(pedido, linha)
+
+
+@router.put("/usinas/{usina_id}/dispositivos/nascimentos/{gd}", response_model=NascimentoOut)
+def corrigir_nascimento(usina_id: int, gd: int, body: NascimentoCorrigidoIn, db: Session = Depends(get_db),
+                        gerente: User = Depends(gestor_empresa_atual)) -> NascimentoOut:
+    """O cadastro que o meuWatt recusou, corrigido, volta a aguardar com o mesmo número. O tipo não muda."""
+    usina = _usina(db, gerente, usina_id)
+    try:
+        pedido, linha = nascimentos.reenviar(db, usina, gd, nome=body.nome, pai_gd=body.pai, atributos=body.atributos)
+        _no_historico(db, usina, linha, "recusado pelo meuWatt", "corrigido, aguardando nascer no meuWatt", gerente)
+        db.commit()
+    except nascimentos.Recusa as exc:
+        db.rollback()
+        raise HTTPException(exc.status, str(exc)) from exc
+    return _nascimento(pedido, linha)
+
+
+@router.delete("/usinas/{usina_id}/dispositivos/nascimentos/{gd}", response_model=NascimentoOut)
+def cancelar_nascimento(usina_id: int, gd: int, db: Session = Depends(get_db),
+                        gerente: User = Depends(gestor_empresa_atual)) -> NascimentoOut:
+    """Cancela o que ainda não nasceu (aguardando ou recusado). O número não volta a ser de outro dispositivo.
+    Cancelar de novo é 200 sem mudar; o que já nasceu é 409 (remove-se no meuWatt)."""
+    usina = _usina(db, gerente, usina_id)
+    try:
+        era = nascimentos.da_usina_um(db, usina, gd)[0].estado
+        pedido, linha, mudou = nascimentos.cancelar(db, usina, gd, por=gerente)
+        if mudou:
+            _no_historico(db, usina, linha, era, "cancelado", gerente)
+        db.commit()
+    except nascimentos.Recusa as exc:
+        db.rollback()
+        raise HTTPException(exc.status, str(exc)) from exc
+    return _nascimento(pedido, linha)

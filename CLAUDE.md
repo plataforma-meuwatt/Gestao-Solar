@@ -623,6 +623,16 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
   aplica sozinha: só o Salvar da pessoa grava, com a mesma regra da máquina (`dispositivos.aplicar_nos`), o nó
   conferido contra o meuPlano (da usina e do tipo certo) e uma linha por mudança no histórico da usina
   (`no_do_dispositivo`, com quem fez).
+  **O dispositivo que NASCE no GS** (fase 5, 30/11/2026; `services/nascimentos.py`, `gs_device_nascimentos`, contrato em
+  `docs/CONTRATO_SISTEMAS.md`): o gerente cadastra o medidor da fronteira ou a string que ainda não existe no meuWatt
+  (`/api/empresa/usinas/{id}/dispositivos/nascimentos`, só a API, ainda sem tela; os outros tipos são recusados em
+  `TIPOS_LIBERADOS`), e o meuWatt BUSCA (`GET /interno/maquina/dispositivos/nascimentos`) e devolve criado ou recusado
+  (`PUT …/nascimentos/{gd}`). O dispositivo ganha o `gd` na hora, numa linha de `gs_device_links` SEM referência, que
+  `dispositivos.todos_da_usina` não mostra até nascer; o número cancelado não volta a ser de outro. ⛔ **A guarda da
+  foto** (`nascimentos.seguram_a_foto`, no `PUT …/dispositivos`): com nascimento aguardando na usina, a lista que traz
+  referência desconhecida é 409 com `nascimentos_abertos` e nada é gravado; sem ela, o dispositivo criado lá cujo
+  resultado não chegou ganharia um segundo número. A usina sem nascimento aguardando responde como antes, byte a byte
+  (há teste). Liberar outro tipo é mudança de código, junto com o caminho de remoção dele no meuWatt.
 - **O cadastro mestre da usina** (R10, `services/dados_da_usina.py`): nome, endereço, cidade, UF, coordenada e kWp
   moram em `gs_plant_links`, com histórico por campo (`gs_usinas_historico`: quem, de qual sistema, antes e depois). A
   usina criada num sistema se registra no GS (`POST /interno/usinas`); a PARECIDA (`parecidas`) espera o gerente em

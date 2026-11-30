@@ -169,3 +169,30 @@ class DeviceLink(Base):
     ausente_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class Nascimento(Base):
+    """O dispositivo que NASCE no GS e desce para o sistema (guarda-chuva, fase 5, 30/11/2026). O gerente da O&M
+    cadastra aqui; o servidor do sistema busca os que esperam pela porta da máquina, cria o registro dele e devolve a
+    referência (`services/nascimentos.py`). O número do dispositivo (`gd`) é o de uma linha de `gs_device_links` que
+    nasce junto, SEM referência e fora das listas, até o sistema confirmar; o número nunca volta a ser de outro."""
+
+    __tablename__ = "gs_device_nascimentos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    #: o dispositivo do índice que este pedido criou (o `gd`); um pedido só por dispositivo
+    device_link_id: Mapped[int] = mapped_column(ForeignKey("gs_device_links.id", ondelete="CASCADE"), unique=True)
+    plant_link_id: Mapped[int] = mapped_column(ForeignKey("gs_plant_links.id", ondelete="CASCADE"), index=True)
+    #: o sistema em que o dispositivo vai nascer (hoje só `meuwatt`)
+    sistema: Mapped[str] = mapped_column(String(20))
+    #: o que o sistema precisa para criar, com as chaves do contrato (o endereço do medidor, a entrada da string)
+    atributos: Mapped[dict] = mapped_column(JSON)
+    #: um de `services.nascimentos.ESTADOS`: aguardando, criado, recusado ou cancelado
+    estado: Mapped[str] = mapped_column(String(20), index=True)
+    #: só no recusado: o status e a frase que o sistema devolveu (a frase vai à tela como veio)
+    recusa_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    motivo: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    pedido_por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id", ondelete="SET NULL"), nullable=True)
+    cancelado_por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id", ondelete="SET NULL"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

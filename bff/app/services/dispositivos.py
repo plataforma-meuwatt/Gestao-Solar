@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.plant import DeviceLink, PlantLink
+from app.models.plant import DeviceLink, Nascimento, PlantLink
 
 #: os tipos que o índice conhece. Hoje entram os dois primeiros; os outros estão reservados (fases seguintes)
 TIPOS = ("transformador", "inversor", "string", "rele", "estacao", "medidor_ssu", "medidor", "stringbox", "gateway")
@@ -172,8 +172,12 @@ def gravar(db: Session, quem: str, usina: PlantLink, itens: list[dict]) -> dict:
 
 
 def todos_da_usina(db: Session, usina: PlantLink) -> list[DeviceLink]:
-    """Todos os dispositivos da usina, de qualquer sistema, também os ausentes."""
-    return list(db.scalars(select(DeviceLink).where(DeviceLink.plant_link_id == usina.id).order_by(DeviceLink.id)).all())
+    """Todos os dispositivos da usina, de qualquer sistema, também os ausentes. Fica de fora o que foi cadastrado no GS
+    e ainda não nasceu em sistema nenhum (aguardando, recusado ou cancelado; `services/nascimentos.py`): tem número,
+    mas não existe em lugar algum."""
+    sem_nascer = select(Nascimento.device_link_id).where(Nascimento.estado != "criado")
+    return list(db.scalars(select(DeviceLink).where(DeviceLink.plant_link_id == usina.id,
+                                                    DeviceLink.id.notin_(sem_nascer)).order_by(DeviceLink.id)).all())
 
 
 def conferir_nos(itens: list[dict]) -> None:
