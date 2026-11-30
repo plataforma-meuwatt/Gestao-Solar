@@ -11,7 +11,7 @@ from app.models.user import Perfil
 from app.services import assistente_helper as helper
 from app.services import assistente_termovision as tv
 
-B = "https://app.termovision.tech"
+B = "https://termovision.gestao.solar"
 OPC = {"usina": None, "usinas_com_o_nome": 0, "no_envio": {"arquivos": 522, "usina_nova": True},
        "empresas": [{"id": "splendor_om", "nome": "Splendor O&M"}], "dona_sugerida": "splendor_om",
        "processando": False}

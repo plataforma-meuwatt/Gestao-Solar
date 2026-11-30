@@ -96,8 +96,8 @@ class Settings(BaseSettings):
     termovision_web_url: str = "https://termovision.gestao.solar"
     #: O helper de produção (VM do Gabriel, só pela VPN, http): o botão "helper" dos portões, com o passe do meuWatt.
     helper_web_url: str = "http://helper.gestao.solar"
-    #: a API do TermoVision que o bot chama ("Processar <usina>", provisionar a conta)
-    termovision_api_url: str = "https://app.termovision.tech"
+    #: a API do TermoVision que o bot chama ("Processar <usina>", provisionar a conta) (app.termovision.tech saiu do DNS em 30/11/2026)
+    termovision_api_url: str = "https://termovision.gestao.solar"
     #: o endereço público desta API (o TermoVision só avisa a hosts que ele conhece)
     gs_api_publica: str = "https://api.gestao.solar"
     #: o IP público dos servidores da KingHost e a rede interna: o que o meuGuarda e o TermoVision repassam SEM a chave
