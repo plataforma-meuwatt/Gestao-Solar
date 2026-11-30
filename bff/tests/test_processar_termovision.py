@@ -1,6 +1,7 @@
 """'Processar <usina>' pelo WhatsApp (TermoVision, 23/11/2026): o pedido vira ação com o Sim, o Sim pede ao TermoVision
 como a pessoa e guarda o token, e o aviso só vale para o token daqui e só fala quando a etapa muda."""
 import asyncio
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -44,12 +45,66 @@ def test_pede_com_o_sim_e_guarda_o_token(monkeypatch):
     pedido = respx.post(f"{B}/api/processar").respond(201, json={
         "token": "tvp_abc", "status_url": f"{B}/p/tvp_abc", "usina": {"nome": "Ibitinga", "criada": True}})
     r = asyncio.run(tv.processar_usina(ctx, {"usina": "ibitinga"}))
+    assert "de quem ela é" in r["erro"] and ctx.proposta is None             # usina nova: de quem é? (30/11)
+    r = asyncio.run(tv.processar_usina(ctx, {"usina": "ibitinga", "cliente": "Eldorado"}))
     assert "erro" not in r and ctx.proposta.confirmacao == "sim" and not pedido.called
-    assert "usina NOVA, de Splendor O&M" in ctx.proposta.resumo
+    assert "usina NOVA, da Splendor O&M, cliente Eldorado" in ctx.proposta.resumo
     texto = asyncio.run(ctx.proposta.executar(ctx.db, ctx.user, "5517999"))
     assert pedido.called and f"{B}/p/tvp_abc" in texto
+    assert json.loads(pedido.calls[0].request.content)["cliente"] == "Eldorado"
     assert ctx.db.pedidos[0].token == "tvp_abc" and ctx.db.pedidos[0].telefone == "5517999"
     helper.PENDENTES.clear()
+
+
+@respx.mock
+def test_o_link_das_fotos_vem_da_mensagem_da_pessoa_nunca_da_ia(monkeypatch):
+    ctx = _ctx(monkeypatch)
+    ctx.pedido = "Processar Itu com as fotos https://1drv.ms/f/s!AbC123xyz. É própria"
+    ctx.historico = [{"role": "user", "content": "antes: https://dropbox.com/scl/velho"}]
+    respx.post(f"{B}/api/conta/gs").respond(200)
+    respx.get(f"{B}/api/processar/opcoes").respond(200, json={**OPC, "no_envio": {"arquivos": 0}})
+    pedido = respx.post(f"{B}/api/processar").respond(201, json={"token": "tvp_l", "status_url": f"{B}/p/tvp_l",
+                                                                "usina": {"nome": "Itu"}})
+    r = asyncio.run(tv.processar_usina(ctx, {"usina": "itu", "com_links": True, "propria": True,
+                                             "links": ["https://1drv.ms/f/OUTRO"]}))
+    assert "erro" not in r and "própria" in ctx.proposta.resumo
+    asyncio.run(ctx.proposta.executar(ctx.db, ctx.user, "1"))
+    corpo = json.loads(pedido.calls[0].request.content)
+    assert corpo["links"] == ["https://1drv.ms/f/s!AbC123xyz"] and corpo["propria"] is True and "cliente" not in corpo
+    ctx.pedido, ctx.historico = "processar itu com o link", []
+    assert "Peça o link" in asyncio.run(tv.processar_usina(ctx, {"usina": "itu", "com_links": True}))["erro"]
+    helper.PENDENTES.clear()
+
+
+SERV = [{"id": 7, "nome": "PC Renan", "grupo": "empresa", "disponivel": True, "seu": True, "rodando": [], "esperando": 0},
+        {"id": 9, "nome": "Torre TV", "grupo": "termovision", "disponivel": True, "seu": False,
+         "rodando": [{"estagio": "orto", "progresso": 40, "usina": "Tietê"}], "esperando": 2},
+        {"id": 3, "nome": "Velho", "disponivel": False, "motivo": "fora do ar há 2 dias", "rodando": [], "esperando": 0}]
+
+
+@respx.mock
+def test_o_pc_da_pessoa_vai_sozinho_senao_ela_escolhe_vendo_a_fila(monkeypatch):
+    ctx = _ctx(monkeypatch)
+    respx.post(f"{B}/api/conta/gs").respond(200)
+    opc = respx.get(f"{B}/api/processar/opcoes").respond(200, json={**OPC, "servidores": SERV, "sugerido": 7})
+    pedido = respx.post(f"{B}/api/processar").respond(201, json={"token": "t", "status_url": f"{B}/p/t", "usina": {}})
+    asyncio.run(tv.processar_usina(ctx, {"usina": "ibitinga", "propria": True}))
+    assert "No PC PC Renan (o seu)" in ctx.proposta.detalhes
+    asyncio.run(ctx.proposta.executar(ctx.db, ctx.user, "1"))
+    assert json.loads(pedido.calls[0].request.content)["pc_id"] == 7
+    helper.PENDENTES.clear(); ctx.proposta = None
+    opc.respond(200, json={**OPC, "servidores": SERV, "sugerido": None})
+    r = asyncio.run(tv.processar_usina(ctx, {"usina": "ibitinga", "propria": True}))
+    assert "Torre TV: rodando Tietê (orto, 40%), 2 esperando" in r["erro"] and "fora do ar há 2 dias" in r["erro"]
+    assert ctx.proposta is None
+    assert "fora do ar" in asyncio.run(tv.processar_usina(ctx, {"usina": "ibitinga", "propria": True, "pc": "velho"}))["erro"]
+    asyncio.run(tv.processar_usina(ctx, {"usina": "ibitinga", "propria": True, "pc": "torre tv"}))
+    assert "No PC Torre TV" in ctx.proposta.detalhes
+    helper.PENDENTES.clear()
+
+
+def test_pronta_sem_link_publico_nao_manda_link_que_pede_login():
+    assert "link público" in tv.mensagem({"usina": "Itu", "estado": "concluido", "status_url": "/p/x"})[1]
 
 
 @respx.mock

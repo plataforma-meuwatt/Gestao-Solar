@@ -10,6 +10,7 @@ Contrato: `docs/contrato-gs-processar.md` do repositório do TermoVision (outro 
   pedido daqui (`gs_processamentos_tv`) e manda uma mensagem curta quando a etapa muda.
 """
 
+import re
 import logging
 import time
 import unicodedata
@@ -108,6 +109,60 @@ def _dona(opcoes: dict, pedida: str | None) -> tuple[dict | None, str | None]:
     return None, "De quem é a usina nova? Pergunte, com as opções: " + ", ".join(e["nome"] for e in empresas) + "."
 
 
+# 30/11/2026, o dono: "enviar o link, falar o cliente, senao tiver, cadastrar, gerar ortomosaico, e enviar link do orto
+# completo, tudo pelo whats". O TermoVision baixa as fotos dos links públicos (contrato §2b/§2c de lá).
+_LINK_DE_FOTOS = re.compile(r"https?://(?:drive\.google\.com|1drv\.ms|onedrive\.live\.com|[\w.-]+\.sharepoint\.com|"
+                            r"(?:www\.)?dropbox\.com|[\w.-]+(?::\d+)?/(?:index\.php/)?s/[A-Za-z0-9]+)[^\s<>\"')\]]*")
+
+
+def links_de_fotos(ctx) -> list[str]:
+    """Os links que a PESSOA mandou (esta mensagem, senão as de antes), nunca os que a IA escreveu."""
+    for t in [ctx.pedido or ""] + [str(m.get("content") or "") for m in reversed(ctx.historico or [])
+                                   if m.get("role") == "user"]:
+        achados = list(dict.fromkeys(l.rstrip(".,;:!?") for l in _LINK_DE_FOTOS.findall(t)))
+        if achados:
+            return achados
+    return []
+
+
+def _norm(t: str) -> str:
+    return unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower().strip()
+
+
+def _fila(s: dict) -> str:
+    rodando = "; ".join(f"{r.get('usina') or '?'} ({r.get('estagio') or 'rodando'}"
+                        + (f", {r['progresso']}%" if r.get("progresso") is not None else "") + ")"
+                        for r in s.get("rodando") or [])
+    partes = [f"rodando {rodando}" if rodando else "livre",
+              f"{s['esperando']} esperando" if s.get("esperando") else ""]
+    return f"{s.get('nome')}{' (o seu)' if s.get('seu') else ''}: " + ", ".join(p for p in partes if p)
+
+
+def _pc(o: dict, pedido) -> tuple[dict | None, str | None]:
+    """30/11/2026, o dono: "senao for o PC da pessoa, o bot pede para confirmar os PCs que tem disponivel, mostra a
+    fila, e a pessoa escolhe". O PC dela no ar vai sem perguntar; sem lista de PCs (TermoVision antigo), nenhum."""
+    servidores = o.get("servidores") or []
+    if not servidores:
+        return None, None
+    alvo = _norm(str(pedido or ""))
+    if not alvo and o.get("sugerido") is not None:
+        alvo = _norm(str(o["sugerido"]))
+    if alvo:
+        achados = [x for x in servidores if alvo in (_norm(str(x.get("id"))), _norm(x.get("nome") or ""))] or \
+                  [x for x in servidores if alvo in _norm(x.get("nome") or "")]
+        if len(achados) == 1:
+            if not achados[0].get("disponivel"):
+                return None, f"O PC {achados[0].get('nome')} não roda agora: {achados[0].get('motivo') or 'sem motivo dito'}. Diga e peça outro."
+            return achados[0], None
+    livres = [_fila(x) for x in servidores if x.get("disponivel")]
+    fora = [f"{x.get('nome')}: {x.get('motivo') or 'indisponível'}" for x in servidores if not x.get("disponivel")]
+    if not livres:
+        return None, "Nenhum PC pode processar agora (" + "; ".join(fora) + "). Diga isso. Nada foi feito."
+    return None, ("Em qual PC processar? Mostre a fila de cada um e peça que a pessoa escolha (chame de novo com `pc`). "
+                  "Disponíveis: " + " | ".join(livres) + (". Fora: " + "; ".join(fora) if fora else "")
+                  + (f". {o['na_fila_sem_pc']} pedido(s) esperam qualquer PC" if o.get("na_fila_sem_pc") else ""))
+
+
 async def processar_usina(ctx, a: dict) -> dict:
     pasta = (a.get("usina") or "").strip()
     if not pasta:
@@ -131,32 +186,53 @@ async def processar_usina(ctx, a: dict) -> dict:
         nome = (usina or {}).get("nome") or pasta
         link = f" Andamento: {o['status_url']}" if o.get("status_url") else ""
         return {"erro": f"{nome} já está sendo processada: não abri outro.{link}"}
-    if not usina and not envio.get("arquivos"):
+    links = links_de_fotos(ctx) if a.get("com_links") else []
+    if a.get("com_links") and not links:
+        return {"erro": "Não achei o link das fotos na mensagem da pessoa (Google Drive, OneDrive, Dropbox ou "
+                        "Nextcloud, aberto a qualquer pessoa com o link). Peça o link."}
+    if not usina and not envio.get("arquivos") and not links:
         return {"erro": f"Não achei a usina nem a pasta '{pasta}' no drive de envio do TermoVision. As fotos vão numa "
                         f"pasta com o nome da usina, no drive de envio da empresa; depois é só pedir de novo."}
     ultimo, refazer = o.get("ultimo") or {}, bool(a.get("refazer"))
-    if usina and not envio.get("arquivos") and ultimo.get("estado") == "concluido" and not refazer:
+    if usina and not envio.get("arquivos") and not links and ultimo.get("estado") == "concluido" and not refazer:
         # 24/11/2026: o "Processar" de uma usina já pronta reabria tudo (horas de PC). Pronta, manda o link;
         # refazer só quando a pessoa pede.
-        link = f"{_base()}{ultimo['link_final']}" if ultimo.get("link_final") else ultimo.get("status_url") or ""
-        return {"ja_pronta": True, "usina": usina["nome"], "link": link,
+        # "o link do bot sempre é link publico do orto" (o dono, 30/11/2026)
+        if not ultimo.get("link_final"):
+            return {"ja_pronta": True, "usina": usina["nome"], "instrucao": "Diga que já está pronta, mas que o link "
+                    "público do orto não veio; ofereça gerar pelo comando usina_link_publico."}
+        return {"ja_pronta": True, "usina": usina["nome"], "link": f"{_base()}{ultimo['link_final']}",
                 "instrucao": "Diga que já está pronta e mande o link. Só refaça (refazer=true) se a pessoa pedir."}
     dona = None
     if not usina:
         dona, erro = _dona(o, a.get("dona"))
         if erro:
             return {"erro": erro, "empresas": [e["nome"] for e in o.get("empresas") or []]}
+    # "toda usina que tem da Splendor O&M, ela tem que ser de alguém, ou é própria ou é de alguém" (o dono, 30/11):
+    # o cliente é um nome na ficha da usina (o TermoVision cadastra o novo), não uma empresa do sistema.
+    cliente, propria = (a.get("cliente") or "").strip(), bool(a.get("propria"))
+    if not usina and not cliente and not propria:
+        return {"erro": "Usina nova: falta dizer de quem ela é, um cliente (o nome) ou própria da O&M. Pergunte.",
+                "clientes_conhecidos": o.get("clientes") or []}
+    pc, erro = _pc(o, a.get("pc"))
+    if erro:
+        return {"erro": erro}
     nome = (usina or {}).get("nome") or pasta
     resumo = (f"REFAZER {nome} inteira no TermoVision (leva horas nos PCs)" if refazer else
-              f"Processar {nome} no TermoVision" + ("" if usina else f" (usina NOVA, de {dona['nome']})"))
-    detalhes = [f"{envio.get('arquivos')} arquivo(s) novos no drive de envio" if envio.get("arquivos") else "Nenhuma foto nova no drive de envio",
+              f"Processar {nome} no TermoVision" + ("" if usina else
+              f" (usina NOVA, da {dona['nome']}, " + ("própria)" if propria else f"cliente {cliente})")))
+    detalhes = [f"Baixa as fotos de {len(links)} link(s): " + ", ".join(links) if links else
+                f"{envio.get('arquivos')} arquivo(s) novos no drive de envio" if envio.get("arquivos") else "Nenhuma foto nova no drive de envio",
+                *([f"No PC {pc.get('nome')}" + (" (o seu)" if pc.get("seu") else "")] if pc else []),
                 "Organiza as fotos, roda os ortomosaicos e o mapa de temperatura nos PCs (pode levar horas)",
                 "Mando o link do andamento agora e aviso a cada etapa"]
     slug, strings, sem = await _strings_do_meuwatt(ctx, nome)
     detalhes.append(f"Leva as {len(strings)} strings do mapa do meuWatt (a lista inteira: as que vieram de lá e "
                     "sumiram saem)" if strings else f"Sem as strings do meuWatt: {sem}")
     corpo = {"pasta": pasta, "avisar_url": get_settings().gs_api_publica.rstrip("/") + AVISO,
-             **({"dona": dona["id"]} if dona else {}), **({"refazer": True} if refazer else {})}
+             **({"dona": dona["id"]} if dona else {}), **({"refazer": True} if refazer else {}),
+             **({"links": links} if links else {}), **({"pc_id": pc["id"]} if pc else {}),
+             **({} if usina else {"propria": True} if propria else {"cliente": cliente})}
 
     async def executar(db, user, telefone: str) -> str:
         async with httpx.AsyncClient(timeout=60) as c:
@@ -169,6 +245,8 @@ async def processar_usina(ctx, a: dict) -> dict:
                 return "⚠️ O TermoVision não respondeu a tempo: o pedido PODE ter entrado. Peça de novo em alguns minutos."
             except httpx.HTTPError:
                 return "❌ O TermoVision não respondeu. Nada foi feito."
+            if r.status_code == 404 and pc:
+                return f"❌ O PC {pc.get('nome')} não é um que você vê no TermoVision. Nada foi feito."
             if r.status_code == 409:
                 return f"⏳ {_detalhe(r)}"
             if r.status_code >= 300:
@@ -246,10 +324,17 @@ FERRAMENTA = {"type": "function", "function": {
     "description": ("PROCESSAR um voo no TermoVision: 'Processar Ibitinga'. Organiza as fotos que estão no drive de "
                     "envio, roda os ortomosaicos (RGB e térmico) e o mapa de temperatura e devolve o link. É AÇÃO: o "
                     "sistema mostra o resumo e a pessoa confirma com Sim. Usina nova: se houver mais de uma empresa, "
-                    "a ferramenta pede a dona; pergunte e chame de novo com `dona`."),
+                    "a ferramenta pede a dona; pergunte e chame de novo com `dona`. A pessoa mandou o LINK das fotos (Drive, "
+                    "OneDrive, Dropbox, Nextcloud): `com_links`=true (o sistema lê o link da mensagem). Usina NOVA "
+                    "precisa de quem ela é: `cliente` (o nome que a pessoa disse) ou `propria`; sem isso, pergunte. Quando a "
+                    "ferramenta pedir o PC, mostre a fila e chame de novo com `pc` (o nome que a pessoa escolheu)."),
     "parameters": {"type": "object", "properties": {
         "usina": {"type": "string", "description": "o nome como a pessoa disse (a pasta no drive de envio)"},
         "dona": {"type": "string", "description": "a empresa dona da usina NOVA, só quando a ferramenta pedir"},
+        "com_links": {"type": "boolean", "description": "true quando a pessoa mandou o link das fotos"},
+        "cliente": {"type": "string", "description": "o cliente dono da usina NOVA, como a pessoa disse"},
+        "propria": {"type": "boolean", "description": "true quando a usina NOVA é da própria O&M"},
+        "pc": {"type": "string", "description": "o PC que a pessoa escolheu, só quando a ferramenta pedir"},
         "refazer": {"type": "boolean", "description": "true SÓ quando a pessoa pede para refazer/reprocessar uma usina "
                                                      "que já está pronta"}},
         "required": ["usina"]}}}
@@ -423,7 +508,9 @@ def mensagem(p: dict) -> tuple[str, str]:
     """(a chave do momento, a frase). A mesma chave de antes não vira mensagem nova."""
     usina, estado = p.get("usina") or "a usina", p.get("estado")
     if estado == "concluido":
-        return "concluido", f"✅ {usina} pronta: {_base()}{p.get('link_final') or ''}"
+        if not p.get("link_final"):
+            return "concluido", f"✅ {usina} pronta. O link público do orto não veio: peça \"link público de {usina}\"."
+        return "concluido", f"✅ {usina} pronta: {_base()}{p['link_final']}"
     if estado == "erro":
         e = next((x for x in p.get("etapas") or [] if x.get("estado") == "erro"), {})
         onde = f" em {e['titulo']}" if e.get("titulo") else ""
