@@ -219,6 +219,16 @@ def test_o_medidor_pede_tudo_o_que_o_meuwatt_precisa_e_nada_a_mais(http, c, db):
     for campo, valor in (("ip", "192.168.100"), ("ip", "fe80::1"), ("porta", 0), ("porta", 65536), ("slave_id", 0),
                          ("slave_id", 248), ("wh_por_pulso", 0), ("rtc", -1), ("rtp", 0), ("modelo", "  ")):
         assert recusa(atributos={**MEDIDOR, campo: valor}) == (422, f"{campo}: valor inválido ({valor!r}).")
+    # o número que não é finito passa no "maior que zero" e chegaria ao meuWatt como nulo: o JSON do Python lê 1e999
+    # e Infinity como infinito (o cliente de teste não os escreve: o corpo vai pronto)
+    for campo in ("wh_por_pulso", "rtc", "rtp"):
+        for escrito in ("1e999", "Infinity", "NaN"):
+            corpo = ('{"tipo": "medidor_ssu", "nome": "SSU Fronteira 2", "atributos": {"modelo": "abs-cel-ssu", '
+                     '"ip": "192.168.100.30", "porta": 5027, "slave_id": 200, "wh_por_pulso": 0.6, "rtc": 40, '
+                     f'"rtp": 120, "{campo}": {escrito}}}}}')
+            r = http.post(_url(c["ib"]), headers={**_g(c["g"]), "Content-Type": "application/json"}, content=corpo)
+            assert (r.status_code, r.json()["detail"]) == (
+                422, f"{campo}: valor inválido ({float(escrito)!r})."), (campo, escrito, r.text)
     assert recusa(pai=c["tr"].id) == (422, "O medidor da fronteira é da usina: não tem pai.")
     assert recusa(nome="   ") == (422, "Falta nome para cadastrar o medidor da fronteira.")
     assert recusa(nome=None) == (422, "Falta nome para cadastrar o medidor da fronteira.")

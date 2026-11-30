@@ -293,7 +293,7 @@ enquanto, só no meuWatt."). Sem parâmetro. Resposta **200**:
 
   | `tipo` | `atributos` |
   |---|---|
-  | `medidor_ssu` | `modelo` (texto, a chave do modelo no meuWatt; o GS não confere se existe), `ip` (IPv4), `porta` (1 a 65535), `slave_id` (1 a 247), `wh_por_pulso`, `rtc`, `rtp` (números maiores que zero) |
+  | `medidor_ssu` | `modelo` (texto, a chave do modelo no meuWatt; o GS não confere se existe), `ip` (IPv4), `porta` (1 a 65535), `slave_id` (1 a 247), `wh_por_pulso`, `rtc`, `rtp` (números finitos maiores que zero: `1e999` e `Infinity` são recusados no cadastro) |
   | `string` | `numero` (a entrada CC, 1 a 32), `modulo` (texto: o `pv_modules.id` do meuWatt; o GS não confere se existe), `quantidade_modulos` (inteiro, 1 ou mais) |
 
 - O `nome` da string é sempre `String <numero>` (o gerente não escolhe: é o que a lista do meuWatt manda depois).

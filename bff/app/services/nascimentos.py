@@ -64,9 +64,10 @@ class AtributosDoMedidor(BaseModel):
     ip: str = Field(max_length=40)
     porta: int = Field(ge=1, le=65535)
     slave_id: int = Field(ge=1, le=247)
-    wh_por_pulso: float = Field(gt=0)
-    rtc: float = Field(gt=0)
-    rtp: float = Field(gt=0)
+    #: finitas: o infinito (`1e999` no JSON) passa no "maior que zero" e sairia daqui para o meuWatt como nulo
+    wh_por_pulso: float = Field(gt=0, allow_inf_nan=False)
+    rtc: float = Field(gt=0, allow_inf_nan=False)
+    rtp: float = Field(gt=0, allow_inf_nan=False)
 
     @field_validator("modelo")
     @classmethod
