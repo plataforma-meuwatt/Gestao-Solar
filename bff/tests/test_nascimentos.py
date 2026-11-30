@@ -542,6 +542,81 @@ def test_o_gerente_cancela_o_que_nao_nasceu_e_o_numero_nao_volta(http, c, db):
         409, "Este dispositivo já nasceu no meuWatt (str:99:7): para tirá-lo, remova lá.")
 
 
+# --------------------------------------------------------------------------- o clique junto com o resultado
+def test_o_cancelar_o_corrigir_e_o_resultado_travam_o_pedido_e_decidem_pelo_que_esta_gravado(http, c, db):
+    """O gerente cancela (ou corrige) no mesmo instante em que o meuWatt devolve o resultado: os três leem o pedido,
+    decidem pelo estado e gravam. Sem a trava, o segundo decidia pelo estado que JÁ leu e o pedido terminava cancelado
+    (ou aguardando de novo) com a referência gravada. O SQLite da suíte não tem a trava de linha: confere-se o SELECT
+    que vai ao Postgres (`FOR UPDATE` no pedido e no dispositivo, não na usina) e, com o outro lado gravando por fora
+    da sessão depois de ela já ter lido, que a decisão é pelo que está no banco."""
+    from sqlalchemy import event
+    from sqlalchemy.dialects import postgresql
+
+    def por_fora(gd, estado, ref=None):
+        """O que a OUTRA transação confirmou enquanto esta esperava a trava (a sessão não fica sabendo)."""
+        db.connection().exec_driver_sql("UPDATE gs_device_nascimentos SET estado = ? WHERE device_link_id = ?",
+                                        (estado, gd))
+        db.connection().exec_driver_sql("UPDATE gs_device_links SET mw_ref = ? WHERE id = ?", (ref, gd))
+
+    def ja_lido(gd):
+        return db.query(Nascimento).filter_by(device_link_id=gd).one(), db.get(DeviceLink, gd)
+
+    def gravado(gd):
+        return db.connection().exec_driver_sql(
+            "SELECT n.estado, d.mw_ref FROM gs_device_nascimentos n JOIN gs_device_links d ON d.id = n.device_link_id "
+            "WHERE d.id = ?", (gd,)).one()
+
+    lidos = []
+    ouvir = lambda estado: lidos.append(estado.statement) if estado.is_select else None  # noqa: E731
+    event.listen(db, "do_orm_execute", ouvir)
+    try:
+        # cancelar x criado: os dois leram aguardando; o criado confirmou primeiro
+        m = _medidor(http, c)
+        pedido, linha = ja_lido(m["gd"])
+        assert (pedido.estado, linha.mw_ref) == ("aguardando", None)
+        por_fora(m["gd"], "criado", "ssu:31")
+        lidos.clear()
+        with pytest.raises(nascimentos.Recusa) as recusa:
+            nascimentos.cancelar(db, c["ib"], m["gd"], por=c["g"])
+        assert (recusa.value.status, str(recusa.value)) == (
+            409, "Este dispositivo já nasceu no meuWatt (ssu:31): para tirá-lo, remova lá.")
+        do_gerente = next(q for q in lidos if "gs_device_nascimentos" in str(q))
+        assert not db.dirty                                # nada a gravar: a recusa veio antes
+        db.commit()
+        assert tuple(gravado(m["gd"])) == ("criado", "ssu:31")
+        # corrigir x criado atrasado no recusado: a correção não devolve à fila o que já nasceu
+        outro = _medidor(http, c, atributos={**MEDIDOR, "slave_id": 201})
+        http.put(f"{MAQUINA}/{outro['gd']}", headers=_h(), json={"resultado": "recusado", "status": 422, "motivo": "x"})
+        assert ja_lido(outro["gd"])[0].estado == "recusado"
+        por_fora(outro["gd"], "criado", "ssu:32")
+        with pytest.raises(nascimentos.Recusa) as recusa:
+            nascimentos.reenviar(db, c["ib"], outro["gd"], nome="SSU", pai_gd=None,
+                                 atributos={**MEDIDOR, "slave_id": 202})
+        assert (recusa.value.status, str(recusa.value)) == (409, "Este dispositivo já nasceu no meuWatt: mude lá.")
+        assert not db.dirty                                # nada a gravar: a recusa veio antes
+        db.commit()
+        assert tuple(gravado(outro["gd"])) == ("criado", "ssu:32")
+        assert http.get(MAQUINA, headers=_h()).json()["nascimentos"] == []
+        # resultado x cancelar: o cancelamento confirmou primeiro, o criado é 410 e a referência não entra
+        s = _string(http, c)
+        assert ja_lido(s["gd"])[0].estado == "aguardando"
+        por_fora(s["gd"], "cancelado")
+        lidos.clear()
+        with pytest.raises(nascimentos.Recusa) as recusa:
+            nascimentos.resultado(db, "meuwatt", s["gd"], criado="str:99:7")
+        assert recusa.value.status == 410
+        da_maquina = next(q for q in lidos if "gs_device_nascimentos" in str(q))
+        assert not db.dirty                                # nada a gravar: a recusa veio antes
+        db.commit()
+        assert tuple(gravado(s["gd"])) == ("cancelado", None)
+    finally:
+        event.remove(db, "do_orm_execute", ouvir)
+    # o que vai ao Postgres: a trava de linha no pedido e no dispositivo (a usina, só lida, fica livre)
+    for consulta in (do_gerente, da_maquina):
+        sql = str(consulta.compile(dialect=postgresql.dialect()))
+        assert sql.rstrip().endswith("FOR UPDATE OF gs_device_nascimentos, gs_device_links"), sql
+
+
 # --------------------------------------------------------------------------- sem nascimento aguardando: como antes
 def _roteiro(monkeypatch, com_a_guarda: bool) -> list:
     """A mesma sequência de listas num banco novo, com a guarda da foto ou sem ela (como era antes): devolve o status,

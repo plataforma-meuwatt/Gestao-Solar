@@ -18,6 +18,10 @@ ganharia um SEGUNDO número pela lista. A usina sem nascimento aguardando não p
 
 O número cancelado não volta: a linha do dispositivo fica (sem referência, fora das listas) e o número não é de mais
 ninguém.
+
+O clique do gerente (cancelar, corrigir) e o resultado do meuWatt podem chegar no mesmo instante: os três leem o pedido
+com a linha TRAVADA (`_travado`), e o segundo espera o primeiro confirmar e decide pelo que ficou gravado. Sem isso o
+pedido terminava cancelado (ou aguardando de novo) com a referência já gravada.
 """
 import ipaddress
 import re
@@ -196,10 +200,18 @@ def criar(db: Session, usina: PlantLink, *, tipo: str, nome: str | None, pai_gd:
     return pedido, linha
 
 
+def _travado(consulta):
+    """A leitura de quem vai DECIDIR pelo estado do pedido e gravar: trava a linha do pedido e a do dispositivo até o
+    commit (`FOR UPDATE`; a usina, só lida, fica livre) e relê o que a sessão já tinha em memória. No Postgres, quem
+    chega em segundo espera aqui e vê o que o primeiro confirmou. O SQLite dos testes não tem a trava de linha."""
+    return consulta.with_for_update(of=(Nascimento, DeviceLink)).execution_options(populate_existing=True)
+
+
 def da_usina_um(db: Session, usina: PlantLink, gd: int) -> tuple[Nascimento, DeviceLink]:
-    """O pedido daquele número, nesta usina (404 quando não é dela)."""
-    par = db.execute(select(Nascimento, DeviceLink).join(DeviceLink, DeviceLink.id == Nascimento.device_link_id)
-                     .where(Nascimento.device_link_id == gd, Nascimento.plant_link_id == usina.id)).first()
+    """O pedido daquele número, nesta usina (404 quando não é dela), travado para quem vai mudá-lo (`_travado`)."""
+    par = db.execute(_travado(
+        select(Nascimento, DeviceLink).join(DeviceLink, DeviceLink.id == Nascimento.device_link_id)
+        .where(Nascimento.device_link_id == gd, Nascimento.plant_link_id == usina.id))).first()
     if par is None:
         raise Recusa(404, "Cadastro não encontrado nesta usina")
     return par[0], par[1]
@@ -274,12 +286,12 @@ def seguram_a_foto(db: Session, quem: str, usina: PlantLink, refs: list[str]) ->
 
 
 def _do_sistema(db: Session, quem: str, gd: int) -> tuple[Nascimento, DeviceLink] | None:
-    """O pedido daquele número, se é do sistema que chama e de usina ligada a ele."""
-    par = db.execute(select(Nascimento, DeviceLink, PlantLink)
-                     .join(DeviceLink, DeviceLink.id == Nascimento.device_link_id)
-                     .join(PlantLink, PlantLink.id == Nascimento.plant_link_id)
-                     .where(Nascimento.device_link_id == gd, Nascimento.sistema == quem,
-                            getattr(PlantLink, SISTEMAS[quem]).isnot(None))).first()
+    """O pedido daquele número, se é do sistema que chama e de usina ligada a ele, travado (`_travado`)."""
+    par = db.execute(_travado(
+        select(Nascimento, DeviceLink, PlantLink).join(DeviceLink, DeviceLink.id == Nascimento.device_link_id)
+        .join(PlantLink, PlantLink.id == Nascimento.plant_link_id)
+        .where(Nascimento.device_link_id == gd, Nascimento.sistema == quem,
+               getattr(PlantLink, SISTEMAS[quem]).isnot(None)))).first()
     return (par[0], par[1]) if par is not None else None
 
 
