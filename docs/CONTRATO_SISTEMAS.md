@@ -4,7 +4,8 @@ O meuWatt, o meuPlano, o meuGuarda e o TermoVision falam com o GS pelo **servido
 aberta. Código: `bff/app/api/v1/interno_sistemas.py` (e `interno_termovision.py`, o mapa do TermoVision). Testes:
 `tests/test_interno_sistemas.py`, `tests/test_interno_maquina.py`, `tests/test_dados_da_usina.py`,
 `tests/test_interno_termovision.py`. O índice de dispositivos: `interno_dispositivos.py`, `services/dispositivos.py`,
-`tests/test_interno_dispositivos.py`.
+`tests/test_interno_dispositivos.py`. O dispositivo que nasce no GS: `services/nascimentos.py`,
+`tests/test_nascimentos.py`.
 
 ## Quem chama e por quem
 
@@ -22,7 +23,8 @@ aberta. Código: `bff/app/api/v1/interno_sistemas.py` (e `interno_termovision.py
   e a sessão do passe valendo. **Encerrar as sessões dela no GS encerra a do sistema também.** As únicas rotas que a
   chave abre sozinha são as da porta da máquina (abaixo), que não leem nada de pessoa: a leitura das usinas ligadas ao
   sistema e o índice de dispositivos, que é a única ESCRITA que a chave faz sozinha (só as referências de dispositivo
-  do próprio sistema, só nas usinas ligadas a ele).
+  do próprio sistema, só nas usinas ligadas a ele; desde 30/11/2026 também o resultado dos dispositivos que nascem no
+  GS, que grava a mesma coluna).
 - **Transição:** sem `X-Sessao-GS`, vale quem entrou pelo GS (no GS ou naquele sistema, ela mesma, com o IP dela) nos
   últimos 60 dias. Mandem o `X-Sessao-GS` (vem em todo passe novo, no campo `sessao_gs`): a transição acaba quando os
   quatro mandarem.
@@ -144,6 +146,9 @@ A lista INTEIRA das posições daquela usina no sistema que chama (até 5000):
 - **409:** uma `ref` que já é de OUTRA usina do GS (ativa ou ausente lá) recusa o pedido inteiro, e o `detail` diz
   quais ("Já em outra usina do GS: inv:99. Um dispositivo não muda de usina sozinho: nada foi gravado."). Também 409
   quando dois pedidos gravam a mesma `ref` ao mesmo tempo ("…mande de novo.").
+- **409 da guarda da foto** (30/11/2026): só na usina que tem dispositivo cadastrado no GS aguardando nascer, quando a
+  lista traz `ref` que o GS não conhece. O `detail` é um objeto com `nascimentos_abertos` (abaixo, "O dispositivo que
+  nasce no GS"). A usina sem nascimento aguardando não muda em nada.
 - **A string é uma POSIÇÃO** (27/11/2026): a do inversor mais o número da ENTRADA CC em que ela está ligada. O
   número tem buracos (não é a ordem numa lista). `{"ref": "str:111:7", "tipo": "string", "nome": "String 7",
   "pai": "inv:111"}`: o `pai` é obrigatório e é o inversor DELA (a mesma vaga da `ref`), na mesma lista. A string que
@@ -240,6 +245,149 @@ de nó), `desligados` (perderam o nó); o que já estava assim não conta.
 
 **O registro:** uma linha por sistema, usina e hora no Registro de acessos, sem pessoa ("Servidor do meuWatt (sem
 pessoa)"): `leitura` para o GET, `gravacao` para os dois PUT.
+
+### O dispositivo que nasce no GS e desce para o meuWatt (30/11/2026)
+
+Até aqui o índice só recebia. Agora o **gerente da O&M** cadastra no GS um dispositivo que ainda não existe em sistema
+nenhum, e o meuWatt o **busca** (o GS não chama ninguém). Código: `services/nascimentos.py`, `gs_device_nascimentos`,
+`tests/test_nascimentos.py`. Nesta fatia nascem só o **medidor da fronteira** (`medidor_ssu`) e a **string**: são os dois
+que o meuWatt sabe remover quando o cadastro sai errado. Os outros tipos são recusados no cadastro (422).
+
+O caminho de um nascimento:
+
+1. O gerente cadastra. O dispositivo ganha o `gd` NA HORA (uma linha de `gs_device_links` sem referência) e o pedido
+   fica `aguardando`. Enquanto não nasce, ele NÃO aparece em nenhuma lista do índice (nem no `GET …/dispositivos` do
+   meuWatt ou do meuPlano, nem na tela Equipamentos).
+2. O meuWatt lê os que aguardam (`GET …/dispositivos/nascimentos`), cria o registro dele e devolve o resultado
+   (`PUT …/dispositivos/nascimentos/{gd}`): `criado`, com a referência de lá, ou `recusado`, com a frase de lá.
+3. A lista inteira do meuWatt (`PUT …/usinas/{gs}/dispositivos`) traz a referência nova, que o GS já conhece: o
+   dispositivo fica `ativo`, com o MESMO `gd`, e conta em `alterados` (não em `criados`). Daí em diante o `nome`, o
+   `tipo` e o `pai` são os da lista, como em qualquer dispositivo.
+
+Os estados do pedido: `aguardando` → `criado` | `recusado` | `cancelado`; o `recusado` corrigido pelo gerente volta a
+`aguardando`. O `gd` de um cancelado não volta a ser de outro dispositivo.
+
+#### `GET /api/v1/interno/maquina/dispositivos/nascimentos`
+
+Só o **meuWatt**, só com a chave (`X-Sistema` + `X-Chave-Interna`). **401** chave errada; **403** meuGuarda ("Este
+sistema usa as usinas do GS…") e meuPlano/TermoVision ("O Gestão Solar ainda não cria dispositivo no meuPlano: por
+enquanto, só no meuWatt."). Sem parâmetro. Resposta **200**:
+
+```json
+{"guarda_da_foto": true,
+ "nascimentos": [
+   {"gd": 412, "usina": {"gs": 6, "meuwatt": {"slug": "ibitinga"}}, "tipo": "medidor_ssu",
+    "nome": "SSU Fronteira 2", "pai": null,
+    "atributos": {"modelo": "abs-cel-ssu", "ip": "192.168.100.30", "porta": 5027, "slave_id": 200,
+                  "wh_por_pulso": 0.6, "rtc": 40.0, "rtp": 120.0}},
+   {"gd": 413, "usina": {"gs": 6, "meuwatt": {"slug": "ibitinga"}}, "tipo": "string",
+    "nome": "String 7", "pai": {"gd": 40, "meuwatt": {"ref": "inv:77"}},
+    "atributos": {"numero": 7, "modulo": "jinko-tiger-neo-570", "quantidade_modulos": 28}}]}
+```
+
+- Só os `aguardando`, só nas usinas ligadas a quem chama (de qualquer empresa), na ordem do `gd`. O recusado sai da
+  lista até o gerente corrigir; o criado e o cancelado não voltam. A usina que deixou de estar ligada ao meuWatt sai.
+- `guarda_da_foto: true` diz que este GS tem a guarda abaixo. O meuWatt só processa nascimento de um GS que diga isso.
+- `pai` é nulo no medidor (é da usina). Na string é o inversor dela: o `gd` e a referência dele no meuWatt.
+- `atributos`, por tipo, sempre completos (nenhum tem padrão) e sem chave a mais:
+
+  | `tipo` | `atributos` |
+  |---|---|
+  | `medidor_ssu` | `modelo` (texto, a chave do modelo no meuWatt; o GS não confere se existe), `ip` (IPv4), `porta` (1 a 65535), `slave_id` (1 a 247), `wh_por_pulso`, `rtc`, `rtp` (números finitos maiores que zero: `1e999` e `Infinity` são recusados no cadastro) |
+  | `string` | `numero` (a entrada CC, 1 a 32), `modulo` (texto: o `pv_modules.id` do meuWatt; o GS não confere se existe), `quantidade_modulos` (inteiro, 1 a 100: o teto do `module_count` do meuWatt) |
+
+- O `nome` da string é sempre `String <numero>` (o gerente não escolhe: é o que a lista do meuWatt manda depois).
+- Uma linha por hora no Registro de acessos (`leitura`, sem pessoa).
+
+#### `PUT /api/v1/interno/maquina/dispositivos/nascimentos/{gd}`
+
+O que o meuWatt fez com o pedido. Só a chave. Corpo (campo a mais é o 422 do FastAPI):
+
+```json
+{"resultado": "criado", "ref": "ssu:31"}
+```
+```json
+{"resultado": "recusado", "status": 409, "motivo": "O endereço 192.168.100.30:5027 slave 200 já está em uso nesta usina por SSU Fronteira (ssu:12)."}
+```
+
+`criado` vem com a `ref` e só com ela; `recusado` vem com `status` (400 a 499) e `motivo` (1 a 500 letras) e só com
+eles. Resposta **200**:
+
+```json
+{"gd": 412, "codigo": "GD-000412", "estado": "criado", "ref": "ssu:31"}
+```
+
+(no recusado: `"estado": "recusado", "ref": null`.)
+
+- **criado:** o dispositivo ganha a referência (a coluna do meuWatt, e só ela). A `ref` tem de ser a do tipo: `ssu:<número>`
+  no medidor; na string, exatamente `str:<a vaga do pai>:<numero do cadastro>` (senão **422**, com frase). O mesmo
+  resultado de novo é **200** sem mudar nada (o meuWatt repete quando não soube se chegou). Aceito também no pedido que
+  estava `recusado` (o resultado atrasado: vale o que existe lá).
+- **recusado:** o `status` e o `motivo` ficam guardados, o `motivo` vai à tela do gerente como veio, e o pedido sai da
+  lista até ele corrigir. A mesma recusa de novo é 200 sem mudar.
+- **404** "Pessoa ou usina não encontrada.": o `gd` que não é de cadastro do sistema que chama (não existe, é um
+  dispositivo comum, ou a usina já não está ligada a ele).
+- **410** "O cadastro GD-000412 foi cancelado no Gestão Solar.": o gerente cancelou. Se o meuWatt já tinha criado, o
+  registro fica lá (remove-se na tela dele); sem nascimento aguardando, a lista seguinte dá a ele um número NOVO.
+- **409:** `criado` com outra `ref` num pedido que já nasceu ("GD-000412 já nasceu como ssu:31: não vira ssu:32…");
+  `recusado` num pedido que já nasceu; a `ref` que já é de outro dispositivo do GS ("A referência ssu:31 já é
+  GD-000017 no GS…"); dois pedidos gravando a mesma `ref` ao mesmo tempo ("…mande de novo."). Nada é gravado.
+- Cada mudança entra no histórico da usina (`nascimento_de_dispositivo`, em nome do meuWatt, sem pessoa).
+
+#### A guarda da foto (no `PUT …/usinas/{gs}/dispositivos`)
+
+Enquanto a usina tem nascimento `aguardando`, a lista que traz uma `ref` que o GS NÃO conhece naquela usina é recusada
+inteira, **409**, e nada é gravado (nem as outras mudanças da lista, nem os ausentes, nem a linha do Registro de
+acessos):
+
+```json
+{"detail": {"mensagem": "Há dispositivo cadastrado no Gestão Solar esperando nascer nesta usina (GD-000412, GD-000413), e a lista trouxe referência que o GS não conhece (ssu:31): devolva antes o resultado de cada nascimento. Nada foi gravado.",
+            "nascimentos_abertos": [412, 413]}}
+```
+
+- O porquê: a referência desconhecida pode ser a do dispositivo que o meuWatt criou e cujo resultado não chegou aqui.
+  Gravá-la pela lista daria a ele um SEGUNDO número. `nascimentos_abertos` são TODOS os `gd` que aguardam naquela usina,
+  na ordem; o meuWatt devolve o resultado dos que ele já criou e manda a lista de novo.
+- Só o `aguardando` segura: o recusado e o cancelado, não. A lista só com referências conhecidas (ou vazia) passa
+  mesmo com nascimento aguardando.
+- A conferência da lista vem antes (o 422, o 403 e o 404 de sempre não mudam). É o único 409 desta rota com `detail`
+  em objeto; os outros dois seguem com `detail` em frase.
+- **A usina sem nascimento aguardando responde exatamente como antes**, byte a byte (há um teste que compara as
+  respostas com a guarda e sem ela).
+
+#### O gerente: `…/api/empresa/usinas/{id}/dispositivos/nascimentos`
+
+Com a sessão do gerente da O&M (não é rota dos sistemas; nesta fatia só a API, ainda sem tela). O dono de usina, o
+técnico e a plataforma são 401/403; a usina de outra empresa é **404** "Usina não encontrada nesta empresa".
+
+| Rota | O quê |
+|---|---|
+| `GET …/nascimentos` | `{nascimentos: [...]}`: os cadastros da usina em qualquer estado, na ordem do `gd`. |
+| `POST …/nascimentos` | Cadastra: `{tipo, nome?, pai?, atributos}` (`pai` é o `gd` do inversor da string; nulo no medidor; o `nome` é obrigatório no medidor e não se escolhe na string). **201** com o cadastro. |
+| `PUT …/nascimentos/{gd}` | Corrige o **recusado** (`{nome?, pai?, atributos}`; o tipo não muda), que volta a `aguardando` com o mesmo `gd`. No que ainda aguarda é **409** ("…cancele e cadastre de novo."): o meuWatt pode estar criando agora. |
+| `DELETE …/nascimentos/{gd}` | Cancela o `aguardando` ou o `recusado`. De novo é 200 sem mudar. O que já nasceu é **409** ("…para tirá-lo, remova lá."). |
+
+O cadastro, na resposta das quatro:
+
+```json
+{"gd": 412, "codigo": "GD-000412", "tipo": "medidor_ssu", "nome": "SSU Fronteira 2", "pai": null,
+ "atributos": {"modelo": "abs-cel-ssu", "ip": "192.168.100.30", "porta": 5027, "slave_id": 200,
+               "wh_por_pulso": 0.6, "rtc": 40.0, "rtp": 120.0},
+ "estado": "aguardando", "ref": null, "motivo": null, "recusa_status": null,
+ "criado_em": "2026-11-30T17:02:11.123456Z", "atualizado_em": "2026-11-30T17:02:11.123456Z"}
+```
+
+(`ref` é a referência no meuWatt depois de criado; `motivo` e `recusa_status` só no recusado; as datas em UTC.)
+
+As recusas do cadastro (o `detail` é uma frase): **422** o tipo fora da fatia ("O Gestão Solar ainda não cria inversor
+no meuWatt: cadastre no meuWatt. Por enquanto nascem aqui só o medidor da fronteira (medidor_ssu) e a string
+(string)."), o atributo que falta ("Falta rtc para cadastrar o medidor da fronteira."), o que sobra, o valor fora da
+faixa, o medidor com pai, a string sem pai ou com pai que não é inversor; **404** o pai que não é desta usina; **409**
+a usina que não está ligada ao meuWatt, o inversor que o meuWatt ainda não conhece, a entrada que já tem string no
+índice (ativa ou ausente), e o mesmo endereço (ou a mesma entrada) em outro cadastro da usina que ainda não nasceu. O
+que só o meuWatt sabe (o modelo existe, o módulo existe, o endereço está livre lá, a capacidade do inversor bate) é
+conferido LÁ, e volta como `recusado` com a frase dele. Cada cadastro, correção e cancelamento entra no histórico da
+usina (`nascimento_de_dispositivo`, com quem fez).
 
 ### Quem casa o nó com o dispositivo (27/11/2026)
 
