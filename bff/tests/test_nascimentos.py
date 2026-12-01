@@ -567,22 +567,22 @@ def test_o_cancelar_o_corrigir_e_o_resultado_travam_o_pedido_e_decidem_pelo_que_
     (ou aguardando de novo) com a referência gravada. O SQLite da suíte não tem a trava de linha: confere-se o SELECT
     que vai ao Postgres (`FOR UPDATE` no pedido e no dispositivo, não na usina) e, com o outro lado gravando por fora
     da sessão depois de ela já ter lido, que a decisão é pelo que está no banco."""
-    from sqlalchemy import event
+    from sqlalchemy import event, text                 # `text` com `:nome`: o mesmo SQL roda no SQLite e no Postgres
     from sqlalchemy.dialects import postgresql
 
     def por_fora(gd, estado, ref=None):
         """O que a OUTRA transação confirmou enquanto esta esperava a trava (a sessão não fica sabendo)."""
-        db.connection().exec_driver_sql("UPDATE gs_device_nascimentos SET estado = ? WHERE device_link_id = ?",
-                                        (estado, gd))
-        db.connection().exec_driver_sql("UPDATE gs_device_links SET mw_ref = ? WHERE id = ?", (ref, gd))
+        db.connection().execute(text("UPDATE gs_device_nascimentos SET estado = :e WHERE device_link_id = :gd"),
+                                {"e": estado, "gd": gd})
+        db.connection().execute(text("UPDATE gs_device_links SET mw_ref = :ref WHERE id = :gd"), {"ref": ref, "gd": gd})
 
     def ja_lido(gd):
         return db.query(Nascimento).filter_by(device_link_id=gd).one(), db.get(DeviceLink, gd)
 
     def gravado(gd):
-        return db.connection().exec_driver_sql(
+        return db.connection().execute(text(
             "SELECT n.estado, d.mw_ref FROM gs_device_nascimentos n JOIN gs_device_links d ON d.id = n.device_link_id "
-            "WHERE d.id = ?", (gd,)).one()
+            "WHERE d.id = :gd"), {"gd": gd}).one()
 
     lidos = []
     ouvir = lambda estado: lidos.append(estado.statement) if estado.is_select else None  # noqa: E731
