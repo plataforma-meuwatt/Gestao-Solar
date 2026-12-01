@@ -3635,5 +3635,12 @@
     "frase": "[📷 1 foto(s) recebida(s), ainda não anexada(s)]",
     "espera": [],
     "origem": "log #645 · 24/11/2026 (foto sem texto: pergunta a que se refere)"
+  },
+  {
+    "frase": "faça a retirada de equipamentos: Weligton retirou megometro, multitest, camera termica, multimetro, miliohmetro, ontem e tem previsão de devolução em 23/12",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "WhatsApp do Renan, 01/12/2026 (retirada de instrumentos)"
   }
 ]
