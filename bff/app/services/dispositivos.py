@@ -171,13 +171,19 @@ def gravar(db: Session, quem: str, usina: PlantLink, itens: list[dict]) -> dict:
     return {"criados": len(nascidos), "alterados": len(mudados), "ausentes": ausentes}
 
 
+def sem_nascer():
+    """Os números (`gd`) cadastrados no GS que ainda não nasceram em sistema nenhum (aguardando, recusado ou cancelado;
+    `services/nascimentos.py`): têm número, mas não existem em lugar algum. A regra é UMA, para toda leitura que lista
+    ou conta dispositivos (`DeviceLink.id.notin_(sem_nascer())`): a tela Equipamentos, a ficha da equipe e a conta dos
+    filhos dela."""
+    return select(Nascimento.device_link_id).where(Nascimento.estado != "criado")
+
+
 def todos_da_usina(db: Session, usina: PlantLink) -> list[DeviceLink]:
-    """Todos os dispositivos da usina, de qualquer sistema, também os ausentes. Fica de fora o que foi cadastrado no GS
-    e ainda não nasceu em sistema nenhum (aguardando, recusado ou cancelado; `services/nascimentos.py`): tem número,
-    mas não existe em lugar algum."""
-    sem_nascer = select(Nascimento.device_link_id).where(Nascimento.estado != "criado")
+    """Todos os dispositivos da usina, de qualquer sistema, também os ausentes. Fica de fora o que ainda não nasceu
+    (`sem_nascer`)."""
     return list(db.scalars(select(DeviceLink).where(DeviceLink.plant_link_id == usina.id,
-                                                    DeviceLink.id.notin_(sem_nascer)).order_by(DeviceLink.id)).all())
+                                                    DeviceLink.id.notin_(sem_nascer())).order_by(DeviceLink.id)).all())
 
 
 def conferir_nos(itens: list[dict]) -> None:

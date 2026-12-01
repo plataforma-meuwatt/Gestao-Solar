@@ -370,7 +370,9 @@ sistema não bate a volta.
 
 Quem lê: toda conta da empresa de O&M da usina, o técnico também. O cliente (o dono da usina), o bot e a conta da
 plataforma, não. Sem a usina no escopo da empresa: 404 "Usina não encontrada nesta empresa"; o `gd` que não é daquela
-usina: 404 "Equipamento não encontrado nesta usina"; desligado (`FICHAS_LER`): 404 "Não encontrado".
+usina, ou que foi cadastrado no GS e ainda não nasceu no sistema (o pedido não está `criado`; ver
+`CONTRATO_SISTEMAS.md`, o dispositivo que nasce no GS): 404 "Equipamento não encontrado nesta usina"; desligado
+(`FICHAS_LER`): 404 "Não encontrado".
 
 ```
 GET /api/empresa/usinas/6/dispositivos/231/ficha
@@ -407,7 +409,7 @@ Authorization: Bearer <sessão oem-gs>
 ```
 
 - A identidade é do GS, lida na hora: `gd`, `kind` (o tipo), `label` (o nome), `parent` (o dispositivo acima),
-  `children_count` (só os filhos presentes), `present` e `absent_since_at` (presente no cadastro, não "comunicando"),
+  `children_count` (só os filhos presentes e já nascidos), `present` e `absent_since_at` (presente no cadastro, não "comunicando"),
   `refs` (a mesma posição em cada sistema), `created_at`, `updated_at`.
 - `plant`: o número, o nome, a cidade, a UF, o kWp e a mesma usina em cada sistema. **Sem dono, endereço nem
   coordenada.**

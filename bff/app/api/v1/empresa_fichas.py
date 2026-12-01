@@ -6,7 +6,8 @@ presente, a mesma posição em cada sistema).
 - `GET /api/tecnico/usinas/{usina_id}/dispositivos/{gd}/ficha`: o técnico da mesma empresa.
 
 Quem pode: toda conta da empresa de O&M da usina (o gerente e o técnico; a decisão do dono, 30/11/2026). A usina tem de
-estar no escopo da empresa (senão 404, a mesma frase da tela Equipamentos) e o dispositivo tem de ser dela. O cliente
+estar no escopo da empresa (senão 404, a mesma frase da tela Equipamentos) e o dispositivo tem de ser dela e ter
+nascido (o cadastrado no GS que o sistema ainda não criou dá o mesmo 404, como na tela Equipamentos). O cliente
 (o dono da usina) e o bot NÃO leem ficha: por isso ela pode dizer se há serviço em andamento na usina.
 
 Desligado (`FICHAS_LER` falso), responde 404 como rota que não existe. É uma leitura de tela comum: não entra no
@@ -21,8 +22,8 @@ from app.core.db import get_db
 from app.core.security import gestor_empresa_atual, tecnico_atual
 from app.models.plant import DeviceLink, PlantLink
 from app.models.user import User
+from app.services import dispositivos, fichas
 from app.services import empresas as svc
-from app.services import fichas
 
 router = APIRouter(prefix="/api/empresa", tags=["empresa · O&M"])
 router_tecnico = APIRouter(prefix="/api/tecnico", tags=["técnico"])
@@ -34,7 +35,8 @@ def _ficha(db: Session, usuario: User, usina_id: int, gd: int) -> dict:
     usina = db.scalar(svc.no_escopo(select(PlantLink).where(PlantLink.id == usina_id), PlantLink.empresa_id, usuario))
     if usina is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usina não encontrada nesta empresa")
-    linha = db.scalar(select(DeviceLink).where(DeviceLink.id == gd, DeviceLink.plant_link_id == usina.id))
+    linha = db.scalar(select(DeviceLink).where(DeviceLink.id == gd, DeviceLink.plant_link_id == usina.id,
+                                               DeviceLink.id.notin_(dispositivos.sem_nascer())))
     if linha is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Equipamento não encontrado nesta usina")
     return fichas.do_dispositivo(db, usina, linha)

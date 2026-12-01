@@ -14,7 +14,7 @@ from app.core.security import criar_token, criar_token_empresa, criar_token_tecn
 from app.main import app
 from app.models.acesso import AcessoGS
 from app.models.empresa import Empresa
-from app.models.plant import DeviceCardRev, DeviceCardSync, DeviceLink, PlantLink
+from app.models.plant import DeviceCardRev, DeviceCardSync, DeviceLink, Nascimento, PlantLink
 from app.models.user import Perfil, User
 from app.services import fichas
 
@@ -276,6 +276,39 @@ def test_a_outra_empresa_o_dispositivo_de_outra_usina_e_o_desligado(http, c, db,
     for url, cabecalho in ((_url(ib, inv), _gerente(c)), (_url(ib, inv, "tecnico"), _tecnico(c))):
         r = http.get(url, headers=cabecalho)
         assert (r.status_code, r.json()["detail"]) == (404, "Não encontrado")
+
+
+def _sem_nascer(db, c, estado: str, *, ativo: bool = False) -> DeviceLink:
+    """A string cadastrada no GS que o meuWatt ainda não criou (`services/nascimentos.criar` grava estas duas linhas)."""
+    linha = DeviceLink(plant_link_id=c["ib"].id, tipo="string", nome=f"String {estado}", pai_id=c["inv"].id,
+                       ativo=ativo)
+    db.add(linha)
+    db.flush()
+    db.add(Nascimento(device_link_id=linha.id, plant_link_id=c["ib"].id, sistema="meuwatt", atributos={},
+                      estado=estado))
+    db.commit()
+    return linha
+
+
+def test_o_dispositivo_que_ainda_nao_nasceu_nao_tem_ficha_nem_conta_como_filho(http, c, db):
+    """Fase 5 × fase 6: o número cadastrado no GS que o sistema ainda não criou não existe em lugar algum. A ficha dele
+    responde o mesmo 404 da tela Equipamentos (`dispositivos.todos_da_usina`), nos dois portões, e ele não entra na
+    conta dos filhos do pai, nem quando a linha estiver marcada presente (a regra é a do nascimento, não a do `ativo`)."""
+    ib, inv = c["ib"], c["inv"]
+    antes = http.get(_url(ib, inv), headers=_gerente(c)).json()["children_count"]
+    assert antes == 2                                                       # as strings 1 e 2 (a 3 está ausente)
+    for estado in ("aguardando", "recusado", "cancelado"):
+        linha = _sem_nascer(db, c, estado, ativo=True)
+        for url, cabecalho in ((_url(ib, linha), _gerente(c)), (_url(ib, linha, "tecnico"), _tecnico(c))):
+            r = http.get(url, headers=cabecalho)
+            assert (r.status_code, r.json()["detail"]) == (404, "Equipamento não encontrado nesta usina")
+    assert http.get(_url(ib, inv), headers=_gerente(c)).json()["children_count"] == antes
+    nasceu = _sem_nascer(db, c, "criado", ativo=True)                       # o que nasceu é um dispositivo como outro
+    nasceu.mw_ref = "str:412:4"
+    db.commit()
+    r = http.get(_url(ib, nasceu), headers=_gerente(c))
+    assert (r.status_code, r.json()["gd"]) == (200, nasceu.id)
+    assert http.get(_url(ib, inv), headers=_gerente(c)).json()["children_count"] == antes + 1
 
 
 def test_o_tecnico_da_empresa_le_a_mesma_ficha(http, c, db):

@@ -528,7 +528,8 @@ a usina é ligada de novo.
 `GET /api/tecnico/usinas/{usina_id}/dispositivos/{gd}/ficha` (o técnico), com a sessão do oem-gs; não é rota dos
 sistemas. A identidade do dispositivo (do GS), as fichas vivas de cada sistema, as da usina e quem ainda não mandou.
 Toda conta da empresa de O&M da usina lê; o cliente e o bot, não. **404** "Usina não encontrada nesta empresa", **404**
-"Equipamento não encontrado nesta usina", **404** "Não encontrado" (`FICHAS_LER` falso).
+"Equipamento não encontrado nesta usina" (também o que ainda não nasceu, como na tela Equipamentos), **404** "Não
+encontrado" (`FICHAS_LER` falso). O que ainda não nasceu não entra no `children_count`.
 
 **O registro:** uma linha por sistema, usina e hora no Registro de acessos, sem pessoa: `gravacao` para o `PUT` das
 fichas, `leitura` para o `GET` das fichas da usina; uma por sistema e hora para as revisões. O pulso e a leitura da
