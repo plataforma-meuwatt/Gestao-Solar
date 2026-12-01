@@ -52,5 +52,11 @@ USER gestaosolar
 # Migração que FALHA não derruba a API (avaliação de 24/10/2026): com o healthcheck do Coolify
 # desligado, o contêiner morreria em laço e o aplicativo, o portal, os painéis e o bot iriam junto.
 # Ela sobe com o banco como está e o log grita "MIGRACAO FALHOU" (como no meuPlano, 91393817).
+# Guarda-chuva, fases 5 e 6 LIGADAS em produção desde 01/12/2026 (decisão do Gabriel): as fichas dos dispositivos
+# (gravar e ler) e o dispositivo que nasce no GS. O padrão do código segue falso (testes e ambiente local); para
+# desligar sem deploy, a variável do Coolify com `false` vence estas. Não desligar NASCIMENTOS com nascimento
+# aguardando. Fica no fim do arquivo para não refazer a camada do Chromium.
+ENV FICHAS_GRAVAR=true FICHAS_LER=true NASCIMENTOS=true
+
 ENTRYPOINT ["tini", "--"]
 CMD ["sh", "-c", "alembic upgrade head || echo 'MIGRACAO FALHOU: a API sobe com o banco como esta. Rode alembic upgrade head e confira o log acima.' >&2; exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8100}"]
