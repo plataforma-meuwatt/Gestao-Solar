@@ -149,7 +149,8 @@ A lista INTEIRA das posições daquela usina no sistema que chama (até 5000):
   quando dois pedidos gravam a mesma `ref` ao mesmo tempo ("…mande de novo.").
 - **409 da guarda da foto** (30/11/2026): só na usina que tem dispositivo cadastrado no GS aguardando nascer, quando a
   lista traz `ref` que o GS não conhece. O `detail` é um objeto com `nascimentos_abertos` (abaixo, "O dispositivo que
-  nasce no GS"). A usina sem nascimento aguardando não muda em nada.
+  nasce no GS"). A usina sem nascimento aguardando não muda em nada. Só com `NASCIMENTOS` ligado: desligado, a guarda
+  não roda e esta rota é a de antes, letra por letra.
 - **A string é uma POSIÇÃO** (27/11/2026): a do inversor mais o número da ENTRADA CC em que ela está ligada. O
   número tem buracos (não é a ordem numa lista). `{"ref": "str:111:7", "tipo": "string", "nome": "String 7",
   "pai": "inv:111"}`: o `pai` é obrigatório e é o inversor DELA (a mesma vaga da `ref`), na mesma lista. A string que
@@ -256,9 +257,17 @@ que o meuWatt sabe remover quando o cadastro sai errado. Os outros tipos são re
 
 **Nasce desligado.** `NASCIMENTOS=false`: as duas rotas da máquina respondem **503** ("O Gestão Solar ainda não cria
 dispositivo em outro sistema neste ambiente.", depois da conferência da chave e do sistema) e as quatro do gerente
-**404** "Não encontrado"; nenhum pedido novo nasce. A guarda da foto (abaixo) não depende da chave: sem pedido
-aguardando ela não segura nada, e um pedido que ficou aguardando de antes de desligar continua segurando a lista com
-referência nova até alguém religar a chave e cancelá-lo.
+**404** "Não encontrado"; nenhum pedido novo nasce. E as rotas que já existiam antes (a lista e a leitura do índice
+pela máquina, o `PUT …/nos` do meuPlano, a tela Equipamentos e o salvar dela) não leem `gs_device_nascimentos`: nem a
+guarda da foto (abaixo) roda, nem o filtro que tira das listas o que não nasceu. Fazem exatamente as consultas de antes
+da fase 5 (há teste que conta as consultas, e outro que roda essas rotas num banco SEM a tabela nova), e a migração
+pode até faltar no deploy sem derrubar nada.
+
+⛔ **Desligar depois de ter ligado SOLTA a guarda.** O pedido que ficou `aguardando` deixa de segurar a lista: se o
+meuWatt já criou o dispositivo e o resultado não chegou, a referência dele entra pela lista com OUTRO número. E os
+números cadastrados no GS que não nasceram (aguardando, recusado, cancelado) voltam às listas como dispositivos sem
+referência. Antes de desligar, cancele (ou espere o resultado de) cada pedido aguardando; os cancelados aparecem de
+volta de qualquer jeito, por isso o caminho seguro é não desligar num ambiente onde a chave já foi ligada.
 
 O caminho de um nascimento:
 
@@ -343,7 +352,7 @@ eles. Resposta **200**:
 
 #### A guarda da foto (no `PUT …/usinas/{gs}/dispositivos`)
 
-Enquanto a usina tem nascimento `aguardando`, a lista que traz uma `ref` que o GS NÃO conhece naquela usina é recusada
+Só com `NASCIMENTOS` ligado (desligado ela não roda; ver "Nasce desligado" acima). Enquanto a usina tem nascimento `aguardando`, a lista que traz uma `ref` que o GS NÃO conhece naquela usina é recusada
 inteira, **409**, e nada é gravado (nem as outras mudanças da lista, nem os ausentes, nem a linha do Registro de
 acessos):
 
@@ -456,7 +465,8 @@ formato da ficha, o que é recusado, as chaves de cada sistema e as obrigações
   TermoVision.". Leem os três (meuWatt, meuPlano, TermoVision), grave ou não.
 - **As duas chaves de ligar, as duas falsas de nascença:** `FICHAS_GRAVAR` (os dois `PUT`) e `FICHAS_LER` (os dois
   `GET` da máquina e a leitura da equipe). Desligado: **503** "As fichas ainda não estão ligadas." na porta da máquina
-  e **404** "Não encontrado" na da equipe, sem tocar tabela nenhuma. Os tetos: `FICHAS_TETO_LOTE` (500 fichas por
+  e **404** "Não encontrado" na da equipe, sem tocar tabela nenhuma; e a tela Equipamentos (a chave `fichas` nem
+  vem) não lê as tabelas das fichas: as rotas de antes fazem as consultas de antes (há teste). Os tetos: `FICHAS_TETO_LOTE` (500 fichas por
   pedido) e `FICHAS_TETO_CORPO` (3 000 000 bytes).
 - **A ficha não gravada não mexe no índice.** Estas rotas não dividem código, tabela escrita nem trava com as do índice
   de dispositivos, e nunca escrevem no dispositivo nem na usina (nem o `atualizado_em`). Uma ficha recusada, ou as

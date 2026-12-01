@@ -290,10 +290,12 @@ def _sem_nascer(db, c, estado: str, *, ativo: bool = False) -> DeviceLink:
     return linha
 
 
-def test_o_dispositivo_que_ainda_nao_nasceu_nao_tem_ficha_nem_conta_como_filho(http, c, db):
+def test_o_dispositivo_que_ainda_nao_nasceu_nao_tem_ficha_nem_conta_como_filho(http, c, db, monkeypatch):
     """Fase 5 × fase 6: o número cadastrado no GS que o sistema ainda não criou não existe em lugar algum. A ficha dele
     responde o mesmo 404 da tela Equipamentos (`dispositivos.todos_da_usina`), nos dois portões, e ele não entra na
-    conta dos filhos do pai, nem quando a linha estiver marcada presente (a regra é a do nascimento, não a do `ativo`)."""
+    conta dos filhos do pai, nem quando a linha estiver marcada presente (a regra é a do nascimento, não a do `ativo`).
+    A regra é a de `dispositivos.so_nascidos`: vale com `NASCIMENTOS` ligado (desligado, nem a tabela é lida)."""
+    monkeypatch.setattr(get_settings(), "nascimentos", True)
     ib, inv = c["ib"], c["inv"]
     antes = http.get(_url(ib, inv), headers=_gerente(c)).json()["children_count"]
     assert antes == 2                                                       # as strings 1 e 2 (a 3 está ausente)

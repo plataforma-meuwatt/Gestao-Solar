@@ -444,7 +444,7 @@ def test_so_o_gerente_da_empresa_da_usina(db, c):
 
 def test_quem_tem_ficha_de_cada_equipamento(db, c, monkeypatch):
     """Fase 6: cada equipamento diz quais sistemas têm ficha viva dele (a ficha se abre na rota da equipe). Desligadas
-    as fichas (`FICHAS_LER`, o padrão), o campo vem nulo e nada é lido das tabelas delas."""
+    as fichas (`FICHAS_LER`, o padrão), o campo é nulo, a chave nem sai na resposta e nada é lido das tabelas delas."""
     per, tr1, inv12, inv16 = c["per"], c["tr1"], c["invs"][0], c["invs"][1]
     rele = DeviceLink(plant_link_id=per.id, tipo="rele", nome="Relé do TR-01", mw_ref="rele:5", pai_id=tr1.id)
     db.add_all([rele, DeviceCardRev(id=1, rev=0)])

@@ -16,6 +16,10 @@ A guarda da foto (`seguram_a_foto`): enquanto a usina tem nascimento aguardando,
 referência que o GS não conhece é recusada inteira. Sem isso, o dispositivo criado lá cujo resultado não chegou aqui
 ganharia um SEGUNDO número pela lista. A usina sem nascimento aguardando não passa por nada disto.
 
+Tudo atrás de `NASCIMENTOS` (padrão falso), também a guarda e o filtro das listas (`dispositivos.so_nascidos`):
+desligado, nenhum caminho que já existia antes da fase 5 lê `gs_device_nascimentos`, e a migração dela pode até faltar.
+Desligar depois de ligar solta a guarda e devolve às listas os números que não nasceram (ver `seguram_a_foto`).
+
 O número cancelado não volta: a linha do dispositivo fica (sem referência, fora das listas) e o número não é de mais
 ninguém.
 
@@ -31,6 +35,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.plant import DeviceLink, Nascimento, PlantLink
 from app.models.user import User
 
@@ -275,8 +280,13 @@ def pendentes(db: Session, quem: str) -> list[tuple[Nascimento, DeviceLink, Plan
 
 def seguram_a_foto(db: Session, quem: str, usina: PlantLink, refs: list[str]) -> tuple[list[int], list[str]]:
     """A guarda da foto: os números dos nascimentos que AGUARDAM nesta usina e as referências da lista que o GS não
-    conhece nela. A lista só é recusada quando há os dois. Só lê."""
-    if quem not in SISTEMAS:
+    conhece nela. A lista só é recusada quando há os dois. Só lê.
+
+    Com `NASCIMENTOS` desligado a guarda NÃO roda (nem lê `gs_device_nascimentos`): o `PUT …/dispositivos` faz o que
+    fazia antes da fase 5, letra por letra. Desligar a chave SOLTA a guarda: o pedido que ficou aguardando de quando ela
+    estava ligada deixa de segurar a lista, e o dispositivo que o meuWatt criou por ele, se o resultado não chegou,
+    entra pela lista com OUTRO número. Antes de desligar, cancele (ou espere o resultado de) cada pedido aguardando."""
+    if quem not in SISTEMAS or not get_settings().nascimentos:
         return [], []
     abertos = list(db.scalars(select(Nascimento.device_link_id).where(
         Nascimento.plant_link_id == usina.id, Nascimento.sistema == quem, Nascimento.estado == AGUARDANDO)

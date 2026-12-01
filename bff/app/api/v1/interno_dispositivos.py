@@ -23,8 +23,9 @@ aguardam e devolve o resultado, e a lista dele passa pela guarda da foto.
 - a guarda da foto, no `PUT …/dispositivos`: com nascimento aguardando na usina, a lista que traz referência que o GS
   não conhece é 409 com os números que aguardam, e nada é gravado.
 
-As duas rotas ficam atrás de `NASCIMENTOS` (desligado: 503). A guarda da foto não: sem pedido aguardando ela não segura
-nada, e com um que ficou de antes de desligar ela ainda evita o dispositivo em dobro.
+As duas rotas e a guarda da foto ficam atrás de `NASCIMENTOS` (desligado: as rotas 503, e a guarda nem roda, sem ler a
+tabela dos nascimentos: o `PUT …/dispositivos` é o de antes, letra por letra). Desligar depois de ligar solta a guarda
+para o pedido que ficou aguardando (`nascimentos.seguram_a_foto`).
 """
 from typing import Literal
 
@@ -176,7 +177,7 @@ def gravar_dispositivos(gs: int, body: ListaIn, request: Request, db: Session = 
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     # a guarda da foto: com nascimento aguardando nesta usina, a referência que o GS não conhece pode ser a do
     # dispositivo que nasceu lá e cujo resultado não chegou aqui; gravá-la daria a ele um segundo número. Só lê, e a
-    # usina sem nascimento aguardando segue direto
+    # usina sem nascimento aguardando segue direto. Com `NASCIMENTOS` desligado não roda (não lê nada)
     abertos, novas = nascimentos.seguram_a_foto(db, quem, usina, [d["ref"] for d in itens])
     if abertos and novas:
         raise HTTPException(status.HTTP_409_CONFLICT, {

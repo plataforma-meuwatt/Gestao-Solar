@@ -15,7 +15,8 @@ Quem pode: o mesmo da tela Dados (o gerente da O&M da usina; `gestor_empresa_atu
 
 As fichas (fase 6, 01/12/2026): com `FICHAS_LER` ligado, cada equipamento das duas respostas traz `fichas`, os sistemas
 que têm ficha viva dele (uma consulta a mais por tela); a ficha se abre em `GET …/dispositivos/{gd}/ficha`
-(`empresa_fichas.py`). Desligado, o campo vem nulo. Só a API: a tela ainda não o mostra.
+(`empresa_fichas.py`). Desligado, o campo nem vem (a resposta é a de antes) e nada é lido das tabelas das fichas. Só a
+API: a tela ainda não o mostra.
 
 O dispositivo que NASCE no GS (fase 5, 30/11/2026; só a API nesta fatia, ainda sem tela): o gerente cadastra o medidor
 da fronteira ou a string que ainda não existe no meuWatt, e o meuWatt busca e cria (`services/nascimentos.py`).
@@ -31,7 +32,7 @@ import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -92,8 +93,22 @@ class DispositivoOut(BaseModel):
     strings: int = 0
     strings_ligadas: int = 0
     #: os sistemas que têm ficha viva deste dispositivo (`meuwatt`, `meuplano`, `termovision`; a ficha se abre em
-    #: `GET …/dispositivos/{gd}/ficha`); `[]` = nenhum mandou ainda; nulo = as fichas estão desligadas (`FICHAS_LER`)
+    #: `GET …/dispositivos/{gd}/ficha`); `[]` = nenhum mandou ainda. Com as fichas desligadas (`FICHAS_LER`) a chave
+    #: nem vem: a resposta é a de antes da fase 6, byte a byte (`_sem_fichas_desligadas`)
     fichas: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def _fichas(self, handler):
+        return _sem_fichas_desligadas(self, handler)
+
+
+def _sem_fichas_desligadas(item, handler) -> dict:
+    """O item como sempre; sem a chave `fichas` quando ela é nula (as fichas desligadas): o campo é da fase 6, e
+    desligada a tela recebe exatamente o que recebia antes dela."""
+    saida = handler(item)
+    if item.fichas is None:
+        saida.pop("fichas", None)
+    return saida
 
 
 class CandidatoOut(BaseModel):
@@ -116,6 +131,10 @@ class OutroOut(BaseModel):
     no: NoOut | None = None
     #: como em `DispositivoOut.fichas`
     fichas: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def _fichas(self, handler):
+        return _sem_fichas_desligadas(self, handler)
 
 
 class GrupoOut(BaseModel):
@@ -197,7 +216,7 @@ def _rotulo(no: dict) -> str:
 def _fichas_de(db: Session, usina: PlantLink, todas: list[DeviceLink]) -> dict[int, list[str]] | None:
     """Quem tem ficha de cada dispositivo (`fichas.sistemas_por_dispositivo`), ou nulo com as fichas desligadas: aí
     nada é lido das tabelas delas. A leitura das fichas que falha (a migração delas não rodou) não derruba a tela: o
-    campo vem nulo, como desligado, e fica no log."""
+    campo não vem, como desligado, e fica no log."""
     if not get_settings().fichas_ler:
         return None
     try:

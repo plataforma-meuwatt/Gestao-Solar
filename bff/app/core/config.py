@@ -167,8 +167,9 @@ class Settings(BaseSettings):
 
     # ── o dispositivo que nasce no GS (guarda-chuva, fase 5, 30/11/2026; `services/nascimentos.py`) ──
     #: `NASCIMENTOS`: falso = as rotas do dispositivo que nasce no GS ficam fechadas (as da equipe 404, as da máquina
-    #: 503) e nenhum pedido novo é criado. A guarda da foto continua: sem pedido aguardando ela não segura nada, e com
-    #: um que ficou de antes ela ainda evita o dispositivo em dobro.
+    #: 503), nenhum pedido novo é criado, e NENHUM caminho de antes da fase 5 lê `gs_device_nascimentos` (nem a guarda
+    #: da foto, nem o filtro das listas): eles fazem exatamente o de antes. Desligar depois de ligar solta a guarda do
+    #: pedido que ficou aguardando e devolve às listas os números que não nasceram (`nascimentos.seguram_a_foto`).
     nascimentos: bool = False
 
     # ── o helper (mw-modbus-helper) pelo assistente ─────────────────────────

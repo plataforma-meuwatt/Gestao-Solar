@@ -718,14 +718,26 @@ def test_desligado_as_rotas_se_fecham_e_a_lista_do_meuwatt_segue_como_antes(http
     assert db.query(Nascimento).count() == 0
 
 
-def test_desligado_com_pedido_de_antes_a_guarda_ainda_evita_o_dobro(http, c, db, monkeypatch):
-    """O pedido que ficou aguardando quando alguém desligou: a guarda da foto continua (é ela que impede o medidor em
-    dobro); sai religando a chave e cancelando o pedido (o cancelar também fica fechado enquanto ela está desligada)."""
+def test_desligado_com_pedido_de_antes_a_guarda_se_solta(http, c, db, monkeypatch):
+    """O preço aceito de o desligado não ler a tabela dos nascimentos: o pedido que ficou aguardando quando alguém
+    desligou NÃO segura mais a lista (a guarda nem roda), e a referência nova entra com OUTRO número, mesmo que seja a
+    do dispositivo que o meuWatt criou por ele; e o número que não nasceu volta à lista do meuPlano, sem referência. Por
+    isso o contrato manda cancelar os pedidos aguardando antes de desligar."""
     gd = _medidor(http, c)["gd"]
     monkeypatch.setattr(get_settings(), "nascimentos", False)
     r = http.put(_foto(c["ib"]), headers=_h(), json={"dispositivos": [*LISTA, {"ref": "ssu:31", "tipo": "medidor_ssu",
                                                                                    "nome": "SSU", "pai": None}]})
+    assert r.status_code == 200 and r.json()["criados"] == 1, r.text
+    novo = db.query(DeviceLink).filter_by(mw_ref="ssu:31").one()
+    assert novo.id != gd and db.query(Nascimento).filter_by(device_link_id=gd).one().estado == "aguardando"
+    lidos = http.get(_foto(c["ib"]), headers=_h("meuplano")).json()["dispositivos"]
+    assert {d["gd"]: d.get("meuwatt") for d in lidos}[gd] is None                 # o que não nasceu volta à lista
+    # religada a chave, tudo volta: a guarda segura de novo e o número que não nasceu sai da lista
+    monkeypatch.setattr(get_settings(), "nascimentos", True)
+    r = http.put(_foto(c["ib"]), headers=_h(), json={"dispositivos": [{"ref": "ssu:32", "tipo": "medidor_ssu",
+                                                                       "nome": "SSU 2", "pai": None}]})
     assert r.status_code == 409 and r.json()["detail"]["nascimentos_abertos"] == [gd], r.text
+    assert gd not in {d["gd"] for d in http.get(_foto(c["ib"]), headers=_h("meuplano")).json()["dispositivos"]}
 
 
 def test_a_guarda_nao_grava_nem_olha_a_lista_quando_nada_aguarda(db, http):
@@ -737,3 +749,5 @@ def test_a_guarda_nao_grava_nem_olha_a_lista_quando_nada_aguarda(db, http):
     assert nascimentos.seguram_a_foto(db, "meuwatt", c["ib"], ["inv:1", "ssu:2"]) == ([gd], ["inv:1", "ssu:2"])
     assert nascimentos.seguram_a_foto(db, "meuwatt", c["of"], ["inv:1"]) == ([], [])
     assert not db.new and not db.dirty
+    get_settings().nascimentos = False                     # desligada, a guarda não roda (o `http` desfaz no fim)
+    assert nascimentos.seguram_a_foto(db, "meuwatt", c["ib"], ["inv:1", "ssu:2"]) == ([], [])

@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.plant import DeviceLink, Nascimento, PlantLink
 
 #: os tipos que o índice conhece. Hoje entram os dois primeiros; os outros estão reservados (fases seguintes)
@@ -175,15 +176,23 @@ def sem_nascer():
     """Os números (`gd`) cadastrados no GS que ainda não nasceram em sistema nenhum (aguardando, recusado ou cancelado;
     `services/nascimentos.py`): têm número, mas não existem em lugar algum. A regra é UMA, para toda leitura que lista
     ou conta dispositivos (`DeviceLink.id.notin_(sem_nascer())`): a tela Equipamentos, a ficha da equipe e a conta dos
-    filhos dela."""
+    filhos dela. Quem filtra usa `so_nascidos`, nunca esta direto."""
     return select(Nascimento.device_link_id).where(Nascimento.estado != "criado")
 
 
+def so_nascidos() -> tuple:
+    """A condição que tira das listas o que ainda não nasceu (`sem_nascer`), só com `NASCIMENTOS` ligado. Desligado,
+    nenhuma condição: a consulta é a de antes da fase 5, letra por letra, e não toca `gs_device_nascimentos` (a tabela
+    pode nem existir, se a migração dela não rodou). O preço, aceito: o número cadastrado no GS enquanto a chave
+    esteve ligada e que não nasceu (aguardando, recusado, cancelado) volta às listas, sem referência, ao desligá-la."""
+    return (DeviceLink.id.notin_(sem_nascer()),) if get_settings().nascimentos else ()
+
+
 def todos_da_usina(db: Session, usina: PlantLink) -> list[DeviceLink]:
-    """Todos os dispositivos da usina, de qualquer sistema, também os ausentes. Fica de fora o que ainda não nasceu
-    (`sem_nascer`)."""
-    return list(db.scalars(select(DeviceLink).where(DeviceLink.plant_link_id == usina.id,
-                                                    DeviceLink.id.notin_(sem_nascer())).order_by(DeviceLink.id)).all())
+    """Todos os dispositivos da usina, de qualquer sistema, também os ausentes. Com `NASCIMENTOS` ligado, fica de fora
+    o que ainda não nasceu (`so_nascidos`)."""
+    return list(db.scalars(select(DeviceLink).where(DeviceLink.plant_link_id == usina.id, *so_nascidos())
+                           .order_by(DeviceLink.id)).all())
 
 
 def conferir_nos(itens: list[dict]) -> None:

@@ -628,7 +628,7 @@ def do_dispositivo(db: Session, usina: PlantLink, linha: DeviceLink, agora: date
     pai = db.get(DeviceLink, linha.pai_id) if linha.pai_id is not None else None
     filhos = db.scalar(select(func.count()).select_from(DeviceLink)
                        .where(DeviceLink.pai_id == linha.id, DeviceLink.ativo.is_(True),
-                              DeviceLink.id.notin_(dispositivos.sem_nascer()))) or 0
+                              *dispositivos.so_nascidos())) or 0
     do_no = _FICHAS.c.device_link_id == linha.id
     if linha.mp_node_id is not None:
         do_no = or_(do_no, _FICHAS.c.no_id == linha.mp_node_id)

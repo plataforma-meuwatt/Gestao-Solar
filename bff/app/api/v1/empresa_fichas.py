@@ -7,7 +7,8 @@ presente, a mesma posição em cada sistema).
 
 Quem pode: toda conta da empresa de O&M da usina (o gerente e o técnico; a decisão do dono, 30/11/2026). A usina tem de
 estar no escopo da empresa (senão 404, a mesma frase da tela Equipamentos) e o dispositivo tem de ser dela e ter
-nascido (o cadastrado no GS que o sistema ainda não criou dá o mesmo 404, como na tela Equipamentos). O cliente
+nascido (com `NASCIMENTOS` ligado, o cadastrado no GS que o sistema ainda não criou dá o mesmo 404, como na tela
+Equipamentos: a regra é `dispositivos.so_nascidos`). O cliente
 (o dono da usina) e o bot NÃO leem ficha: por isso ela pode dizer se há serviço em andamento na usina.
 
 Desligado (`FICHAS_LER` falso), responde 404 como rota que não existe. É uma leitura de tela comum: não entra no
@@ -36,7 +37,7 @@ def _ficha(db: Session, usuario: User, usina_id: int, gd: int) -> dict:
     if usina is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usina não encontrada nesta empresa")
     linha = db.scalar(select(DeviceLink).where(DeviceLink.id == gd, DeviceLink.plant_link_id == usina.id,
-                                               DeviceLink.id.notin_(dispositivos.sem_nascer())))
+                                               *dispositivos.so_nascidos()))
     if linha is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Equipamento não encontrado nesta usina")
     return fichas.do_dispositivo(db, usina, linha)
