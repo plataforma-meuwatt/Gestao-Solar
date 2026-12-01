@@ -15,6 +15,11 @@
  * (`window.open`) e, em vez de navegar, ela entrega o passe à página que a abriu (`postMessage` só para a origem da
  * `volta`, que o BFF já conferiu) e fecha. Sem a página que abriu (janela bloqueada, link aberto direto), segue como
  * sempre: navega para a `volta`. O contrato está em `docs/CONTRATO_PASSE.md`.
+ *
+ * Desde 01/12/2026 ("se eu estiver logado no gestão solar, quando eu entrar em qualquer produto é para entrar
+ * automaticamente") o login de QUALQUER portão (oem, adm, portal) deixa o cookie de entrada, e esta página o tenta antes
+ * de pedir a senha. Com `&silencioso=1` (o produto manda aqui sozinho ao abrir a tela de entrar dele) ela nunca mostra o
+ * formulário: sem sessão no GS, volta ao produto com `#gs=sem_sessao`, e ele mostra a tela de entrar de sempre.
  */
 
 import axios from 'axios'
@@ -60,6 +65,12 @@ export function seguir(
   ir(url)
 }
 
+/** O modo silencioso sem sessão no GS: de volta ao produto, que mostra a tela de entrar dele. */
+export function semSessao(volta: string, ir: (u: string) => void = (u) => window.location.replace(u)) {
+  if (!volta) return
+  ir(`${volta.split('#')[0]}#gs=sem_sessao`)
+}
+
 function lerEntrada(): string | null {
   try {
     return localStorage.getItem(CHAVE)
@@ -86,6 +97,9 @@ export default function EntrarNoProduto() {
   const busca = new URLSearchParams(local.search)
   const volta = busca.get('volta') ?? ''
   const janela = busca.get('janela') === '1'
+  const silencioso = busca.get('silencioso') === '1'
+  // sem sessão guardada, ainda há o cookie de entrada (o login do oem, do adm ou do portal): tenta antes do formulário
+  const [peloCookie, setPeloCookie] = useState(true)
   const nome = NOME[produto]
   const [erro, setErro] = useState('')
   const [apelido, setApelido] = useState('')
@@ -109,22 +123,31 @@ export default function EntrarNoProduto() {
   }, [caminho, nome, volta])
 
   useEffect(() => {
-    if (!nome || voltaRuim || (!token && !entrada)) return
+    if (!nome || voltaRuim) return
+    if (!token && !entrada && !peloCookie) {
+      if (silencioso) semSessao(volta)
+      return
+    }
+    const cabecalho = token ? undefined : entrada ? { Authorization: `Bearer ${entrada}` } : {}
     api
-      .post<Resposta>(caminho, { volta }, token ? undefined : { headers: { Authorization: `Bearer ${entrada}` } })
+      .post<Resposta>(caminho, { volta }, { headers: cabecalho, withCredentials: true })
       .then((r) => {
         if (r.data.entrada) gravarEntrada(r.data.entrada)
         seguir(r.data.url, produto, janela)
       })
       .catch((e) => {
-        if (!token && (e as { response?: { status?: number } })?.response?.status === 401) {
-          gravarEntrada(null)                              // venceu ou foi recusada: a senha de novo, uma vez
-          setEntrada(null)
+        const status = (e as { response?: { status?: number } })?.response?.status
+        if (!token && status === 401) {
+          if (entrada) {
+            gravarEntrada(null)                            // venceu ou foi recusada: tenta o cookie, depois a senha
+            setEntrada(null)
+          } else setPeloCookie(false)
           return
         }
+        if (silencioso) return semSessao(volta)          // nunca prende quem só passou por aqui
         setErro(mensagemDeErro(e))
       })
-  }, [caminho, nome, token, entrada, volta, produto, janela, voltaRuim])
+  }, [caminho, nome, token, entrada, peloCookie, volta, produto, janela, silencioso, voltaRuim])
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -166,7 +189,7 @@ export default function EntrarNoProduto() {
       </div>
     )
   }
-  if (token || entrada) {
+  if (token || entrada || peloCookie || silencioso) {
     return (
       <div className="grid min-h-screen place-items-center px-4">
         <div className="w-full max-w-sm text-center">

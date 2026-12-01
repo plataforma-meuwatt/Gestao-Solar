@@ -1,8 +1,8 @@
 /** A janelinha do "Entrar com o GS" (24/11/2026): o passe vai só à origem da `volta` e a janela fecha; sem a página
  *  que abriu, navega como sempre. */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { seguir } from './Pagina'
+import { semSessao, seguir } from './Pagina'
 
 const URL_COM_PASSE = 'https://app.meuplano.solar/os/1#assercao=abc.def.ghi'
 
@@ -48,21 +48,21 @@ describe('seguir', () => {
 })
 
 // ── a volta conferida ao abrir (24/11/2026): só o 400 do servidor esconde o formulário ──────────────────────────────
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import EntrarNoProduto from './Pagina'
 
-const leitura = vi.hoisted(() => ({ get: vi.fn() }))
+const leitura = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/lib/api', async (original) => ({
   ...(await original<typeof import('@/lib/api')>()),
-  api: { get: leitura.get, post: vi.fn() },
+  api: { get: leitura.get, post: leitura.post },
 }))
 
-function abrir(volta: string) {
+function abrir(volta: string, extra = '') {
   render(
-    <MemoryRouter initialEntries={[`/entrar/meuplano?janela=1&volta=${encodeURIComponent(volta)}`]}>
+    <MemoryRouter initialEntries={[`/entrar/meuplano?janela=1${extra}&volta=${encodeURIComponent(volta)}`]}>
       <Routes>
         <Route path="/entrar/:produto" element={<EntrarNoProduto />} />
       </Routes>
@@ -70,8 +70,18 @@ function abrir(volta: string) {
   )
 }
 
+const SEM_COOKIE = new AxiosError('x', 'ERR_BAD_REQUEST', undefined, undefined, { status: 401, data: {} } as AxiosResponse)
+
 describe('a volta conferida ao abrir', () => {
-  afterEach(() => leitura.get.mockReset())
+  beforeEach(() => {
+    leitura.post.mockRejectedValue(SEM_COOKIE)
+  })
+  afterEach(() => {
+    cleanup()
+    leitura.get.mockReset()
+    leitura.post.mockReset()
+    leitura.post.mockRejectedValue(SEM_COOKIE)
+  })
 
   it('volta de outro endereço: só o erro, sem o formulário de senha', async () => {
     leitura.get.mockRejectedValueOnce(
@@ -87,8 +97,54 @@ describe('a volta conferida ao abrir', () => {
 
   it('a rede que falhou não tranca ninguém: o formulário fica', async () => {
     leitura.get.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'))
+    leitura.post.mockRejectedValueOnce(SEM_COOKIE)
     abrir('https://app.meuplano.solar/login')
     await waitFor(() => expect(leitura.get).toHaveBeenCalledWith('/api/sessao/meuplano/volta', expect.anything()))
     expect(document.getElementById('senha')).not.toBeNull()
+  })
+})
+
+// ── a entrada automática pelo cookie do GS (01/12/2026) ──────────────────────────────────────────────────────────────
+describe('entrar sozinho com a sessão do GS', () => {
+  afterEach(() => {
+    cleanup()
+    leitura.get.mockReset()
+    leitura.post.mockReset()
+    leitura.post.mockRejectedValue(SEM_COOKIE)
+  })
+
+  it('tenta o cookie antes do formulário, com as credenciais do navegador', async () => {
+    leitura.get.mockResolvedValue({})
+    leitura.post.mockReturnValue(new Promise(() => {}))
+    abrir('https://app.meuplano.solar/login')
+    await waitFor(() =>
+      expect(leitura.post).toHaveBeenCalledWith(
+        '/api/sessao/meuplano',
+        { volta: 'https://app.meuplano.solar/login' },
+        expect.objectContaining({ withCredentials: true }),
+      ),
+    )
+    expect(document.getElementById('senha')).toBeNull()
+  })
+
+  it('sem sessão no GS, mostra o formulário', async () => {
+    leitura.get.mockResolvedValue({})
+    leitura.post.mockRejectedValueOnce(SEM_COOKIE)
+    abrir('https://app.meuplano.solar/login')
+    await waitFor(() => expect(document.getElementById('senha')).not.toBeNull())
+  })
+
+  it('silencioso e sem sessão: nunca o formulário', async () => {
+    leitura.get.mockResolvedValue({})
+    leitura.post.mockRejectedValueOnce(SEM_COOKIE)
+    abrir('https://app.meuplano.solar/login', '&silencioso=1')
+    await waitFor(() => expect(leitura.post).toHaveBeenCalled())
+    expect(document.getElementById('senha')).toBeNull()
+  })
+
+  it('semSessao volta ao produto com a marca, sem o fragmento antigo', () => {
+    const ir = vi.fn()
+    semSessao('https://app.meuplano.solar/login#x', ir)
+    expect(ir).toHaveBeenCalledWith('https://app.meuplano.solar/login#gs=sem_sessao')
   })
 })

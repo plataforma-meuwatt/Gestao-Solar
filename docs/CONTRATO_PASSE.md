@@ -56,6 +56,22 @@ O GS manda o navegador para a entrada do sistema com `#assercao=<jwt>` no **frag
 Os botões no alto do GS (portal, oem, adm) usam este caminho, em aba nova, para os sistemas liberados à pessoa
 (`GET /api/sessao/produtos`).
 
+### 2b. Entrar SOZINHO (01/12/2026)
+
+O dono: "se eu estiver logado no gestão solar, quando eu entrar em qualquer produto é para entrar automaticamente".
+O login de qualquer portão do GS (portal, oem, adm) deixa um cookie de entrada em `*.gestao.solar` (HttpOnly,
+SameSite=Lax, só `/api/sessao`), e a página `gestao.solar/entrar/<sistema>` o usa sem pedir nada.
+
+Cada sistema, ao abrir a tela de ENTRAR dele sem sessão própria:
+
+1. se o endereço não tem `#gs=sem_sessao` e ainda não tentou nesta aba (`sessionStorage`), marca que tentou e faz
+   `location.replace('https://gestao.solar/entrar/<sistema>?silencioso=1&volta=' + encodeURIComponent(<esta página, sem o fragmento>))`;
+2. com sessão no GS, volta com `#assercao=<jwt>` (o caminho 2, que o sistema já trata);
+3. sem sessão no GS (ou qualquer erro), volta com `#gs=sem_sessao`, e o sistema mostra a tela de entrar de sempre,
+   sem tentar de novo nesta aba. `silencioso=1` nunca mostra formulário: ninguém fica preso no GS.
+
+Sair do GS apaga o cookie e encerra a sessão dele; "encerrar todas" também.
+
 ### 3. Servidor a servidor (a tela de entrar do próprio sistema, enquanto existir)
 
 `POST https://api.gestao.solar/api/v1/auth/produtos/<sistema>/assercao {"apelido": "<login ou e-mail>", "senha": "…"}`

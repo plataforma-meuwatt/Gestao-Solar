@@ -13,7 +13,7 @@ serve dado**; o que ela faz é dizer quem está falando.
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel
@@ -202,21 +202,78 @@ class SenhaIn(BaseModel):
     senha_nova: str
 
 
+#: O COOKIE de entrada (01/12/2026, o dono: "se eu estiver logado no gestão solar, quando eu entrar em qualquer produto
+#: é para entrar automaticamente"). A sessão de um portão mora no localStorage de CADA endereço (oem, adm, portal), e a
+#: página `gestao.solar/entrar/<produto>` não enxerga a do oem. O cookie leva a sessão de ENTRADA (só gera passe, nenhum
+#: portão a aceita) a todo `*.gestao.solar`: HttpOnly (o JavaScript não lê), SameSite=Lax (outro site não o manda num
+#: POST) e só no caminho `/api/sessao`. Nasce no login de qualquer portão (`/lembrar`) e morre no "sair" e no "encerrar".
+COOKIE = "gs_entrada"
+_CAMINHO_DO_COOKIE = "/api/sessao"
+
+
+def _dominio_do_cookie(request: Request | None) -> str | None:
+    host = (request.url.hostname or "") if request is not None else ""
+    return "gestao.solar" if host == "gestao.solar" or host.endswith(".gestao.solar") else None
+
+
+def _gravar_cookie(response: Response | None, request: Request | None, token: str, expira: datetime) -> None:
+    if response is None:                                   # chamada direta (testes): sem resposta HTTP
+        return
+    response.set_cookie(COOKIE, token, expires=expira, path=_CAMINHO_DO_COOKIE, domain=_dominio_do_cookie(request),
+                        secure=True, httponly=True, samesite="lax")
+
+
+def _apagar_cookie(response: Response, request: Request | None) -> None:
+    response.delete_cookie(COOKIE, path=_CAMINHO_DO_COOKIE, domain=_dominio_do_cookie(request), secure=True,
+                           httponly=True, samesite="lax")
+
+
+def _do_cookie(request: Request | None) -> HTTPAuthorizationCredentials | None:
+    token = request.cookies.get(COOKIE) if request is not None else None
+    return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token) if token else None
+
+
+def _sid(cred: HTTPAuthorizationCredentials | None) -> str | None:
+    sid = jwt.get_unverified_claims(cred.credentials).get("sid") if cred else None
+    return sid if isinstance(sid, str) and sid else None
+
+
+@router.post("/lembrar", status_code=204)
+def lembrar(response: Response, cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+            db: Session = Depends(get_db), request: Request = None) -> None:
+    """Quem acabou de entrar num portão (ou abriu um com a sessão guardada) ganha o cookie de entrada. Já tendo um
+    válido da MESMA pessoa, renova o mesmo (uma linha na lista de sessões, não uma por abertura)."""
+    usuario, _ = _conta_do_portao(cred, db, request)
+    atual, sid = _do_cookie(request), None
+    if atual is not None:
+        try:
+            dono, dados = _sessao(atual, db, aceita_entrada=True, request=request)
+            if dono.id == usuario.id and dados.get("escopo") == "entrada":
+                sid = _sid(atual)
+        except HTTPException:
+            pass
+    token, expira = criar_token_entrada(usuario.id, sid=sid)
+    _gravar_cookie(response, request, token, expira)
+
+
 @router.post("/sair", status_code=204)
-def sair(cred: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> None:
-    """Sair: a sessão deste token deixa de valer no servidor (não só no aparelho). Sessão que já venceu ou sem número
-    (de antes das sessões) não dá erro: sair é sempre possível."""
+def sair(response: Response, cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+         db: Session = Depends(get_db), request: Request = None) -> None:
+    """Sair: a sessão deste token deixa de valer no servidor (não só no aparelho), e a do cookie de entrada também.
+    Sessão que já venceu ou sem número (de antes das sessões) não dá erro: sair é sempre possível."""
     from app.models.sessao import SessaoGS
     from app.services import sessoes
-    try:
-        usuario, dados = _sessao(cred, db, aceita_entrada=True)
-    except HTTPException:
-        return
-    sid = dados.get("sid")
-    s = db.get(SessaoGS, sid[:32]) if isinstance(sid, str) else None
-    if s is not None and s.gs_user_id == usuario.id:
-        sessoes.encerrar(db, s, por=usuario, motivo="saiu")
-        db.commit()
+    for c in (cred, _do_cookie(request)):
+        try:
+            usuario, dados = _sessao(c, db, aceita_entrada=True)
+        except HTTPException:
+            continue
+        sid = dados.get("sid")
+        s = db.get(SessaoGS, sid[:32]) if isinstance(sid, str) else None
+        if s is not None and s.gs_user_id == usuario.id and s.encerrada_em is None:
+            sessoes.encerrar(db, s, por=usuario, motivo="saiu")
+            db.commit()
+    _apagar_cookie(response, request)
 
 
 class SessaoNovaOut(BaseModel):
@@ -466,7 +523,7 @@ def conferir_volta(produto: str, volta: str) -> None:
 
 @router.post("/{produto}/com-senha", response_model=EntrarOut)
 def entrar_no_produto_com_senha(produto: str, body: EntrarComSenhaIn, db: Session = Depends(get_db),
-                                request: Request = None) -> EntrarOut:
+                                request: Request = None, response: Response = None) -> EntrarOut:
     """A entrada ÚNICA do produto, para QUALQUER conta (equipe da O&M, dono de usina, plataforma), em
     `gestao.solar/entrar/<produto>` sem sessão: o apelido e a senha do GS, e a asserção já na `volta`. Pedido do dono
     (pelo TermoVision, 11/11/2026): "no final é tudo o mesmo login: a tela principal deve aceitar todos". O portão vem
@@ -483,7 +540,8 @@ def entrar_no_produto_com_senha(produto: str, body: EntrarComSenhaIn, db: Sessio
     if duas_etapas.exigida(usuario):                       # R12: o gerente e a plataforma passam pelo código
         from app.api.v1.painel import pedir_codigo
         return EntrarOut(duas_etapas=pedir_codigo(db, usuario, f"produto:{produto}"))
-    return _passe_com_entrada(db, request, usuario, produto, volta, body.apelido, "entrada do GS com login e senha")
+    return _passe_com_entrada(db, request, usuario, produto, volta, body.apelido, "entrada do GS com login e senha",
+                              response)
 
 
 class CodigoDaEntradaIn(BaseModel):
@@ -494,7 +552,7 @@ class CodigoDaEntradaIn(BaseModel):
 
 @router.post("/{produto}/com-senha/codigo", response_model=EntrarOut)
 def entrar_no_produto_com_codigo(produto: str, body: CodigoDaEntradaIn, db: Session = Depends(get_db),
-                                 request: Request = None) -> EntrarOut:
+                                 request: Request = None, response: Response = None) -> EntrarOut:
     """O segundo passo da entrada única: o código do autenticador."""
     from app.api.v1.painel import CodigoIn, conta_do_codigo
     from app.core.security import _empresa_ativa
@@ -505,11 +563,11 @@ def entrar_no_produto_com_codigo(produto: str, body: CodigoDaEntradaIn, db: Sess
     usuario = conta_do_codigo(db, request, CodigoIn(desafio=body.desafio, codigo=body.codigo), f"produto:{produto}")
     _empresa_ativa(db, usuario)
     return _passe_com_entrada(db, request, usuario, produto, volta, usuario.apelido,
-                              "entrada do GS com login, senha e a verificação em duas etapas")
+                              "entrada do GS com login, senha e a verificação em duas etapas", response)
 
 
 def _passe_com_entrada(db: Session, request: Request | None, usuario: User, produto: str, volta: str, login: str,
-                       motivo: str) -> EntrarOut:
+                       motivo: str, response: Response) -> EntrarOut:
     from app.services import acessos, login_externo, pessoas
     try:
         assercao = _passe(db, usuario, produto, pessoas.escopo_do_perfil(usuario.perfil), usuario.empresa_id)
@@ -519,6 +577,7 @@ def _passe_com_entrada(db: Session, request: Request | None, usuario: User, prod
     db.commit()
     acessos.registrar(db, request, acao="passe", sistema=produto, user=usuario, login=login, motivo=motivo)
     entrada, expira = criar_token_entrada(usuario.id)
+    _gravar_cookie(response, request, entrada, expira)
     return EntrarOut(url=f"{volta}#assercao={assercao}", entrada=entrada, entrada_expira_em=expira)
 
 
@@ -529,14 +588,17 @@ def entrar_no_produto(
     cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
     request: Request = None,
+    response: Response = None,
 ) -> EntrarOut:
     """A asserção do produto (meuGuarda, TermoVision) para quem está logado aqui, no endereço de volta dele. Declarada
-    por ÚLTIMO neste arquivo: as rotas fixas de cima (`/trocar`, `/senha`…) vêm antes dela."""
+    por ÚLTIMO neste arquivo: as rotas fixas de cima (`/trocar`, `/senha`…) vêm antes dela. Sem token no cabeçalho,
+    vale o cookie de entrada (o login de qualquer portão do GS): é o que faz o produto entrar sozinho."""
     from app.services import acessos, login_externo
 
     if produto not in VOLTAS:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
     volta = _volta(produto, body.volta)
+    cred = cred or _do_cookie(request)
     usuario, portao = _conta_do_portao(cred, db, request)
     empresa = getattr(usuario, "empresa_da_sessao", None) or usuario.empresa_id
     try:
@@ -553,5 +615,6 @@ def entrar_no_produto(
         if linha is not None:
             linha.expira_em = expira
             db.commit()
+        _gravar_cookie(response, request, entrada, expira)
         return EntrarOut(url=f"{volta}#assercao={assercao}", entrada=entrada, entrada_expira_em=expira)
     return EntrarOut(url=f"{volta}#assercao={assercao}")

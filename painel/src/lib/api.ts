@@ -49,8 +49,27 @@ export const apiTecnico = axios.create({ baseURL: `${base}/api/tecnico`, timeout
 let token: string | null = null
 let aoPerder: (() => void) | null = null
 
+/**
+ * O cookie de entrada do gestao.solar (01/12/2026, o dono: "se eu estiver logado no gestão solar, quando eu entrar em
+ * qualquer produto é para entrar automaticamente"): toda sessão deste portão deixa no servidor o cookie que a página
+ * `gestao.solar/entrar/<produto>` usa para entrar sozinha. Uma vez por token; sem rede, fica para a próxima abertura.
+ */
+let lembrado: string | null = null
+function lembrarNoGS(valor: string) {
+  if (lembrado === valor) return
+  lembrado = valor
+  fetch(`${base}/api/sessao/lembrar`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Authorization: `Bearer ${valor}` },
+  }).catch(() => {
+    lembrado = null
+  })
+}
+
 export function definirToken(valor: string | null) {
   token = valor
+  if (valor) lembrarNoGS(valor)
 }
 
 export function aoPerderSessao(cb: () => void) {

@@ -162,7 +162,11 @@ export const useAuth = create<Estado>((set, get) => ({
     // a sessão acaba no servidor também (R4); sem esperar: sair nunca trava a tela
     const atual = get().token
     if (atual)
-      fetch(`${baseDaApi()}/api/sessao/sair`, { method: 'POST', headers: { Authorization: `Bearer ${atual}` } }).catch(
+      fetch(`${baseDaApi()}/api/sessao/sair`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${atual}` },
+      }).catch(
         () => undefined,
       )
     localStorage.removeItem(CHAVE)

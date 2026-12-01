@@ -194,7 +194,11 @@ export const useAuth = create<Estado>((set, get) => ({
     const atual = get().token
     if (atual)
       void api
-        .post('/api/sessao/sair', null, { headers: { Authorization: `Bearer ${atual}` }, validateStatus: () => true })
+        .post('/api/sessao/sair', null, {
+          headers: { Authorization: `Bearer ${atual}` },
+          withCredentials: true,
+          validateStatus: () => true,
+        })
         .catch(() => undefined)
     definirToken(null)
     identificarCache(null)
