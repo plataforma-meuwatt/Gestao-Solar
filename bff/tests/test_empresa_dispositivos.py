@@ -3,17 +3,21 @@ dentro do transformador cujo nó se sabe, sem os tipos que não são candidatos)
 dispositivos em árvore, os candidatos lidos do meuPlano, a sugestão que nunca se aplica sozinha, o meuPlano fora) e o
 salvar (um nó é uma posição só, a troca num pedido, o nó nulo, o nó conferido contra o meuPlano, o histórico com quem)."""
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app.api.v1 import empresa_dispositivos as rotas
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.main import app
 from app.models.empresa import Empresa
-from app.models.plant import DeviceLink, HistoricoDaUsina, PlantLink
+from app.models.plant import DeviceCardRev, DeviceLink, HistoricoDaUsina, PlantLink
 from app.models.user import Perfil, User
+from app.services import fichas
 from app.services import sugestao_de_nos as sug
 
 
@@ -436,6 +440,55 @@ def test_so_o_gerente_da_empresa_da_usina(db, c):
         assert http.get(url, headers={"X-Sistema": "meuplano", "X-Chave-Interna": "x"}).status_code in (401, 403)
     finally:
         app.dependency_overrides.clear()
+
+
+def test_quem_tem_ficha_de_cada_equipamento(db, c, monkeypatch):
+    """Fase 6: cada equipamento diz quais sistemas têm ficha viva dele (a ficha se abre na rota da equipe). Desligadas
+    as fichas (`FICHAS_LER`, o padrão), o campo vem nulo e nada é lido das tabelas delas."""
+    per, tr1, inv12, inv16 = c["per"], c["tr1"], c["invs"][0], c["invs"][1]
+    rele = DeviceLink(plant_link_id=per.id, tipo="rele", nome="Relé do TR-01", mw_ref="rele:5", pai_id=tr1.id)
+    db.add_all([rele, DeviceCardRev(id=1, rev=0)])
+    inv16.mp_node_id = 112
+    db.commit()
+    em = (datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=5)).isoformat().replace("+00:00", "Z")
+
+    def ficha(ref, **mais):
+        return {"v": 1, "ref": ref, "generated_at": em, "facts": {"down": False}, **mais}
+    fichas.gravar(db, "meuwatt", per, [ficha("inv:90"), ficha("rele:5"), ficha("inv:92"), ficha("usina")], False)
+    fichas.gravar(db, "meuplano", per, [ficha("node:112")], False)
+    db.commit()
+    fichas.gravar(db, "meuwatt", per, [{"v": 1, "ref": "inv:92", "generated_at": em, "removed": True}], False)
+    db.commit()
+
+    lido = []
+    original = fichas.sistemas_por_dispositivo
+    monkeypatch.setattr(fichas, "sistemas_por_dispositivo", lambda *a: lido.append(a) or original(*a))
+    monkeypatch.setattr(get_settings(), "fichas_ler", False)
+    out = _ver(db, c)
+    assert all(d.fichas is None for d in _todos(out)) and out.grupos[0].itens[0].fichas is None and lido == []
+
+    monkeypatch.setattr(get_settings(), "fichas_ler", True)
+    out = _ver(db, c)
+    por_nome = {d.nome: d.fichas for d in _todos(out)}
+    # a do meuPlano pelo nó; a removida (INV14) e a da usina não contam
+    assert (por_nome["INV12"], por_nome["INV16"], por_nome["INV14"], por_nome["TR-01"]) == (
+        ["meuwatt"], ["meuplano"], [], [])
+    assert out.grupos[0].itens[0].fichas == ["meuwatt"]
+    # a usina desligada do meuPlano não serve mais as fichas dele (a mesma regra da ficha da equipe)
+    per.mp_usina_id = None
+    db.commit()
+    c["estado"]["erro"] = ConnectionError("fora")
+    assert {d.nome: d.fichas for d in _todos(_ver(db, c))}["INV16"] == []
+    # o salvar devolve a tela com o mesmo campo
+    per.mp_usina_id, c["estado"]["erro"] = 7, None
+    db.commit()
+    assert {d.nome: d.fichas for d in _todos(_gravar(db, c, (tr1, 101)))}["INV12"] == ["meuwatt"]
+    # as tabelas das fichas sem a migração: a tela abre assim mesmo, com o campo nulo
+    def sem_tabela(*_):
+        raise OperationalError("SELECT", {}, Exception("no such table: gs_device_cards"))
+    monkeypatch.setattr(fichas, "sistemas_por_dispositivo", sem_tabela)
+    out = _ver(db, c)
+    assert out.total == 9 and all(d.fichas is None for d in _todos(out))
 
 
 if __name__ == "__main__":

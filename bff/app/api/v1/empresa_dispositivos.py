@@ -13,6 +13,10 @@ usina com quem fez.
 
 Quem pode: o mesmo da tela Dados (o gerente da O&M da usina; `gestor_empresa_atual` + a usina no escopo da empresa).
 
+As fichas (fase 6, 01/12/2026): com `FICHAS_LER` ligado, cada equipamento das duas respostas traz `fichas`, os sistemas
+que têm ficha viva dele (uma consulta a mais por tela); a ficha se abre em `GET …/dispositivos/{gd}/ficha`
+(`empresa_fichas.py`). Desligado, o campo vem nulo. Só a API: a tela ainda não o mostra.
+
 O dispositivo que NASCE no GS (fase 5, 30/11/2026; só a API nesta fatia, ainda sem tela): o gerente cadastra o medidor
 da fronteira ou a string que ainda não existe no meuWatt, e o meuWatt busca e cria (`services/nascimentos.py`).
 
@@ -27,15 +31,16 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1.interno_sistemas import codigo, codigo_do_dispositivo
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.security import gestor_empresa_atual
 from app.models.plant import DeviceLink, Nascimento, PlantLink
 from app.models.user import User
-from app.services import dados_da_usina, dispositivos, integracoes, nascimentos, sugestao_de_nos
+from app.services import dados_da_usina, dispositivos, fichas, integracoes, nascimentos, sugestao_de_nos
 from app.services import empresas as svc
 
 log = logging.getLogger(__name__)
@@ -84,6 +89,9 @@ class DispositivoOut(BaseModel):
     #: de lá; a tela só mostra a conta)
     strings: int = 0
     strings_ligadas: int = 0
+    #: os sistemas que têm ficha viva deste dispositivo (`meuwatt`, `meuplano`, `termovision`; a ficha se abre em
+    #: `GET …/dispositivos/{gd}/ficha`); `[]` = nenhum mandou ainda; nulo = as fichas estão desligadas (`FICHAS_LER`)
+    fichas: list[str] | None = None
 
 
 class CandidatoOut(BaseModel):
@@ -104,6 +112,8 @@ class OutroOut(BaseModel):
     debaixo_de: str | None = None
     #: o nó do meuPlano, quando a rotina de lá já o ligou
     no: NoOut | None = None
+    #: como em `DispositivoOut.fichas`
+    fichas: list[str] | None = None
 
 
 class GrupoOut(BaseModel):
@@ -182,7 +192,22 @@ def _rotulo(no: dict) -> str:
     return " · ".join(p for p in (str(no.get("display_name") or ""), str(no.get("code") or ""), _local(no)) if p)
 
 
-def _montar(usina: PlantLink, todas: list[DeviceLink], nos: list[dict] | None, aviso: str | None) -> EquipamentosOut:
+def _fichas_de(db: Session, usina: PlantLink, todas: list[DeviceLink]) -> dict[int, list[str]] | None:
+    """Quem tem ficha de cada dispositivo (`fichas.sistemas_por_dispositivo`), ou nulo com as fichas desligadas: aí
+    nada é lido das tabelas delas. A leitura das fichas que falha (a migração delas não rodou) não derruba a tela: o
+    campo vem nulo, como desligado, e fica no log."""
+    if not get_settings().fichas_ler:
+        return None
+    try:
+        return fichas.sistemas_por_dispositivo(db, usina, todas)
+    except SQLAlchemyError:
+        db.rollback()
+        log.warning("equipamentos: as fichas da usina %s não foram lidas", usina.id, exc_info=True)
+        return None
+
+
+def _montar(usina: PlantLink, todas: list[DeviceLink], nos: list[dict] | None, aviso: str | None,
+            com_ficha: dict[int, list[str]] | None = None) -> EquipamentosOut:
     # a tela é dos transformadores e dos inversores: as strings (centenas por usina) só entram na conta de cada
     # inversor, tirada do índice. Quem liga o nó delas é a rotina do meuPlano (`PUT …/dispositivos/nos`)
     linhas = [x for x in todas if x.tipo in sugestao_de_nos.TIPO_DO_NO]
@@ -201,7 +226,8 @@ def _montar(usina: PlantLink, todas: list[DeviceLink], nos: list[dict] | None, a
         if x.mp_node_id is not None else None,
         sugestao=SugestaoOut(**sugestoes[x.id]) if x.id in sugestoes else None,
         strings=len(do_pai.get(x.id, [])),
-        strings_ligadas=sum(1 for s in do_pai.get(x.id, []) if s.mp_node_id is not None)) for x in linhas}
+        strings_ligadas=sum(1 for s in do_pai.get(x.id, []) if s.mp_node_id is not None),
+        fichas=com_ficha.get(x.id, []) if com_ficha is not None else None) for x in linhas}
     raizes = []
     for x in linhas:                                       # a árvore: quem tem pai nesta usina vai debaixo dele
         (saida[x.pai_id].filhos if x.pai_id in saida else raizes).append(saida[x.id])
@@ -209,7 +235,9 @@ def _montar(usina: PlantLink, todas: list[DeviceLink], nos: list[dict] | None, a
     grupos = [GrupoOut(tipo=tipo, titulo=titulo, itens=[OutroOut(
         gd=x.id, codigo=codigo_do_dispositivo(x.id), nome=x.nome, ativo=bool(x.ativo), debaixo_de=nome_de.get(x.pai_id),
         no=NoOut(id=x.mp_node_id, rotulo=_rotulo(por_no[x.mp_node_id]) if x.mp_node_id in por_no else None)
-        if x.mp_node_id is not None else None) for x in todas if x.tipo == tipo]) for tipo, titulo in GRUPOS.items()]
+        if x.mp_node_id is not None else None,
+        fichas=com_ficha.get(x.id, []) if com_ficha is not None else None)
+        for x in todas if x.tipo == tipo]) for tipo, titulo in GRUPOS.items()]
     return EquipamentosOut(
         usina_id=usina.id, usina_codigo=codigo(usina.id), usina_nome=usina.nome, dispositivos=raizes,
         candidatos={tipo: [CandidatoOut(id=n["id"], codigo=str(n.get("code") or ""),
@@ -228,7 +256,8 @@ async def equipamentos_da_usina(usina_id: int, db: Session = Depends(get_db),
     sugestão do GS. Sem o meuPlano, os dispositivos vêm assim mesmo, com o `aviso`."""
     usina = _usina(db, gerente, usina_id)
     nos, aviso = await _nos_do_meuplano(db, gerente, usina)
-    return _montar(usina, dispositivos.todos_da_usina(db, usina), nos, aviso)
+    todas = dispositivos.todos_da_usina(db, usina)
+    return _montar(usina, todas, nos, aviso, _fichas_de(db, usina, todas))
 
 
 def _no_em_palavras(no: int | None, por_no: dict[int, dict]) -> str:
@@ -287,7 +316,8 @@ async def gravar_nos_da_usina(usina_id: int, body: NosIn, db: Session = Depends(
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Outra pessoa ligou os mesmos nós agora: nada foi gravado. Abra de novo e confira.") from None
-    return _montar(usina, dispositivos.todos_da_usina(db, usina), nos, aviso)
+    todas = dispositivos.todos_da_usina(db, usina)
+    return _montar(usina, todas, nos, aviso, _fichas_de(db, usina, todas))
 
 
 # --------------------------------------------------------------------------- o dispositivo que nasce no GS

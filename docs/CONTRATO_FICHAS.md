@@ -374,6 +374,11 @@ usina, ou que foi cadastrado no GS e ainda não nasceu no sistema (o pedido não
 `CONTRATO_SISTEMAS.md`, o dispositivo que nasce no GS): 404 "Equipamento não encontrado nesta usina"; desligado
 (`FICHAS_LER`): 404 "Não encontrado".
 
+Quem tem ficha de cada equipamento, sem abrir uma por uma: a tela Equipamentos
+(`GET /api/empresa/usinas/{id}/dispositivos` e a resposta do `PUT …/dispositivos/nos`) traz em cada equipamento
+`fichas`, a lista dos sistemas com ficha viva dele (`["meuwatt", "meuplano"]`; `[]` = nenhum mandou), pela mesma regra
+desta resposta. Com `FICHAS_LER` falso, `fichas` vem nulo e as tabelas das fichas não são lidas.
+
 ```
 GET /api/empresa/usinas/6/dispositivos/231/ficha
 Authorization: Bearer <sessão oem-gs>

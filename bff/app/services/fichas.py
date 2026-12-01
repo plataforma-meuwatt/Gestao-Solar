@@ -670,6 +670,24 @@ def do_dispositivo(db: Session, usina: PlantLink, linha: DeviceLink, agora: date
     }
 
 
+def sistemas_por_dispositivo(db: Session, usina: PlantLink, linhas: list[DeviceLink]) -> dict[int, list[str]]:
+    """Quais sistemas têm ficha viva de cada dispositivo de `linhas`, para a tela Equipamentos marcar quem tem ficha
+    (o gerente abre a ficha pela rota da equipe). A mesma regra de `do_dispositivo`, numa consulta só para a usina:
+    a ficha do meuWatt e a do TermoVision pelo dispositivo, a do meuPlano pelo nó dele; só os sistemas a que a usina
+    está ligada agora; a removida e a da usina não contam. O dispositivo sem ficha nenhuma não aparece."""
+    por_no = {x.mp_node_id: x.id for x in linhas if x.mp_node_id is not None}
+    gds = {x.id for x in linhas}
+    achadas = db.execute(select(_FICHAS.c.sistema, _FICHAS.c.device_link_id, _FICHAS.c.no_id).where(
+        _FICHAS.c.plant_link_id == usina.id, _FICHAS.c.removida.is_(False), _FICHAS.c.ref != USINA,
+        _FICHAS.c.sistema.in_(_ligados(usina)))).all()
+    saida: dict[int, set[str]] = {}
+    for x in achadas:
+        gd = por_no.get(x.no_id) if x.no_id is not None else x.device_link_id
+        if gd in gds:
+            saida.setdefault(gd, set()).add(x.sistema)
+    return {gd: sorted(sistemas) for gd, sistemas in saida.items()}
+
+
 # ── a limpeza ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def podar(db: Session, agora: datetime | None = None) -> None:
