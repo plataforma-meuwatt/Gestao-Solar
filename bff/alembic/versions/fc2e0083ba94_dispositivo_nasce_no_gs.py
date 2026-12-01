@@ -6,14 +6,14 @@ número do dispositivo é o de uma linha de `gs_device_links`, que nasce junto, 
 existe muda. Idempotente: confere antes de criar.
 
 Revisão: fc2e0083ba94
-Anterior: b8d0f2a4c6e9
+Anterior: c9e1a3b5d7f0
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "fc2e0083ba94"
-down_revision = "b8d0f2a4c6e9"
+down_revision = "c9e1a3b5d7f0"
 branch_labels = None
 depends_on = None
 

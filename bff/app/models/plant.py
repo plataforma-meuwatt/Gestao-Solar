@@ -10,7 +10,8 @@ app esconde a aba correspondente.
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint, func, text
+from sqlalchemy import (JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, UniqueConstraint,
+                        func, text)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -196,3 +197,69 @@ class Nascimento(Base):
     cancelado_por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id", ondelete="SET NULL"), nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DeviceCard(Base):
+    """A ficha de um dispositivo (guarda-chuva, fase 6, 30/11/2026): o que UM sistema sabe de UMA posição do índice, num
+    JSON pequeno de fatos. O GS guarda só a ÚLTIMA de cada sistema (uma linha por usina, sistema e referência, regravada
+    no lugar) e não interpreta os fatos. A regra de quem grava, do que é recusado e da ordem está em
+    `services/fichas.py`.
+
+    A ficha do meuWatt e a do TermoVision ficam presas ao dispositivo (`device_link_id`); a do meuPlano fica presa ao NÓ
+    dele (`no_id`) e é ligada ao dispositivo na hora da leitura, para a troca de nó não perder nada. A ficha da usina
+    (`ref` = `usina`) não tem nenhum dos dois."""
+
+    __tablename__ = "gs_device_cards"
+    __table_args__ = (
+        Index("ux_gs_device_cards_dono", "plant_link_id", "sistema", "ref", unique=True),
+        Index("ix_gs_device_cards_plant_rev", "plant_link_id", "rev"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plant_link_id: Mapped[int] = mapped_column(ForeignKey("gs_plant_links.id", ondelete="CASCADE"))
+    device_link_id: Mapped[int | None] = mapped_column(ForeignKey("gs_device_links.id", ondelete="CASCADE"), index=True,
+                                                       nullable=True)
+    #: o `nodes.id` do meuPlano (`node:<N>`), só na ficha dele
+    no_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    #: quem gravou, pela chave (nunca pelo corpo)
+    sistema: Mapped[str] = mapped_column(String(20))
+    #: a referência de quem gravou (`inv:412`, `node:88213`), ou `usina`
+    ref: Mapped[str] = mapped_column(String(60))
+    v: Mapped[int] = mapped_column(Integer)
+    #: o `generated_at` da ficha: o relógio de quem gravou, lido ANTES de ele ler os dados dele
+    gerada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    #: a última vez que chegou, mudada ou não
+    recebida_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    #: a última vez que o conteúdo mudou
+    mudou_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    #: o número da mudança, tirado do contador único (`gs_device_cards_rev`): quem lê pede "o que mudou depois de N"
+    rev: Mapped[int] = mapped_column(BigInteger)
+    #: o sha256 do conteúdo; vazio na ficha removida
+    resumo: Mapped[str] = mapped_column(String(64))
+    #: nulo só na ficha removida
+    fatos: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    links: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    #: o sistema disse que deixou de acompanhar o dispositivo: a linha fica um tempo, para quem lê pelo `rev` saber
+    removida: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+
+
+class DeviceCardRev(Base):
+    """O contador das fichas: UMA linha (`id` 1), criada pela migração. Cada mudança de ficha tira dele o seu `rev`."""
+
+    __tablename__ = "gs_device_cards_rev"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    rev: Mapped[int] = mapped_column(BigInteger)
+
+
+class DeviceCardSync(Base):
+    """A volta de cada sistema em cada usina: quando ele gravou fichas pela última vez na rotina (`ultima_volta_em`) e
+    pelo caminho rápido (`ultimo_evento_em`). É também a TRAVA da gravação: quem grava as fichas de uma usina trava
+    esta linha primeiro."""
+
+    __tablename__ = "gs_device_cards_sync"
+
+    plant_link_id: Mapped[int] = mapped_column(ForeignKey("gs_plant_links.id", ondelete="CASCADE"), primary_key=True)
+    sistema: Mapped[str] = mapped_column(String(20), primary_key=True)
+    ultima_volta_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ultimo_evento_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
