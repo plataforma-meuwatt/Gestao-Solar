@@ -254,6 +254,12 @@ nenhum, e o meuWatt o **busca** (o GS não chama ninguém). Código: `services/n
 `tests/test_nascimentos.py`. Nesta fatia nascem só o **medidor da fronteira** (`medidor_ssu`) e a **string**: são os dois
 que o meuWatt sabe remover quando o cadastro sai errado. Os outros tipos são recusados no cadastro (422).
 
+**Nasce desligado.** `NASCIMENTOS=false`: as duas rotas da máquina respondem **503** ("O Gestão Solar ainda não cria
+dispositivo em outro sistema neste ambiente.", depois da conferência da chave e do sistema) e as quatro do gerente
+**404** "Não encontrado"; nenhum pedido novo nasce. A guarda da foto (abaixo) não depende da chave: sem pedido
+aguardando ela não segura nada, e um pedido que ficou aguardando de antes de desligar continua segurando a lista com
+referência nova até alguém religar a chave e cancelá-lo.
+
 O caminho de um nascimento:
 
 1. O gerente cadastra. O dispositivo ganha o `gd` NA HORA (uma linha de `gs_device_links` sem referência) e o pedido

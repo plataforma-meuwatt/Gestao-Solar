@@ -633,6 +633,9 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
   referência desconhecida é 409 com `nascimentos_abertos` e nada é gravado; sem ela, o dispositivo criado lá cujo
   resultado não chegou ganharia um segundo número. A usina sem nascimento aguardando responde como antes, byte a byte
   (há teste). Liberar outro tipo é mudança de código, junto com o caminho de remoção dele no meuWatt.
+  Tudo atrás de `NASCIMENTOS` (padrão falso): desligado, as quatro rotas da equipe são 404 e as duas da máquina 503,
+  então nenhum pedido novo nasce. ⛔ A guarda da foto NÃO fica atrás da chave: sem pedido aguardando ela não segura
+  nada, e com um que ficou de antes de desligar ela ainda evita o número em dobro (sai religando a chave e cancelando o pedido).
 - **O cadastro mestre da usina** (R10, `services/dados_da_usina.py`): nome, endereço, cidade, UF, coordenada e kWp
   moram em `gs_plant_links`, com histórico por campo (`gs_usinas_historico`: quem, de qual sistema, antes e depois). A
   usina criada num sistema se registra no GS (`POST /interno/usinas`); a PARECIDA (`parecidas`) espera o gerente em

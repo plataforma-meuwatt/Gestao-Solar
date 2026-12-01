@@ -22,6 +22,9 @@ aguardam e devolve o resultado, e a lista dele passa pela guarda da foto.
 - `PUT /maquina/dispositivos/nascimentos/{gd}`: criado (com a referência de lá) ou recusado (com a frase de lá).
 - a guarda da foto, no `PUT …/dispositivos`: com nascimento aguardando na usina, a lista que traz referência que o GS
   não conhece é 409 com os números que aguardam, e nada é gravado.
+
+As duas rotas ficam atrás de `NASCIMENTOS` (desligado: 503). A guarda da foto não: sem pedido aguardando ela não segura
+nada, e com um que ficou de antes de desligar ela ainda evita o dispositivo em dobro.
 """
 from typing import Literal
 
@@ -31,6 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.interno_sistemas import _NAO, NOMES, REFERENCIA, RefMeuWatt, codigo, codigo_do_dispositivo, sistema
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.models.plant import DeviceLink, PlantLink
 from app.services import acessos, dados_da_usina, dispositivos, nascimentos
@@ -228,6 +232,7 @@ def ligar_nos(gs: int, body: NosIn, request: Request, db: Session = Depends(get_
 # --------------------------------------------------------------------------- o dispositivo que nasce no GS
 #: a recusa (403) de quem tem usina no GS mas ainda não recebe dispositivo criado aqui
 _SO_NASCE_NO_MEUWATT = "O Gestão Solar ainda não cria dispositivo no {nome}: por enquanto, só no meuWatt."
+_DESLIGADOS = "O Gestão Solar ainda não cria dispositivo em outro sistema neste ambiente."
 
 
 class UsinaDoNascimento(BaseModel):
@@ -287,12 +292,15 @@ class ResultadoOut(BaseModel):
 
 
 def _quem_recebe(request: Request) -> str:
-    """Quem chama (pela chave), que tem de ser um sistema em que o GS cria dispositivo."""
+    """Quem chama (pela chave, 401), que tem de ser um sistema em que o GS cria dispositivo (403), e a parte ligada
+    (`NASCIMENTOS`, 503). Nesta ordem."""
     quem = sistema(request)
     if quem not in REFERENCIA:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Este sistema usa as usinas do GS: não tem usina ligada a ele.")
     if quem not in nascimentos.SISTEMAS:
         raise HTTPException(status.HTTP_403_FORBIDDEN, _SO_NASCE_NO_MEUWATT.format(nome=NOMES[quem]))
+    if not get_settings().nascimentos:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _DESLIGADOS)
     return quem
 
 

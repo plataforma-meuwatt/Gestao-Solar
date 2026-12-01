@@ -24,6 +24,8 @@ da fronteira ou a string que ainda não existe no meuWatt, e o meuWatt busca e c
 - `POST /api/empresa/usinas/{id}/dispositivos/nascimentos`: cadastra (fica aguardando o meuWatt)
 - `PUT /api/empresa/usinas/{id}/dispositivos/nascimentos/{gd}`: corrige o recusado, que volta a aguardar
 - `DELETE /api/empresa/usinas/{id}/dispositivos/nascimentos/{gd}`: cancela o que ainda não nasceu
+
+Tudo atrás de `NASCIMENTOS` (desligado: as quatro respondem 404).
 """
 import logging
 from datetime import datetime
@@ -373,6 +375,12 @@ def _nascimento(pedido: Nascimento, linha: DeviceLink) -> NascimentoOut:
                          atualizado_em=pedido.atualizado_em)
 
 
+def _nascimentos_ligados() -> None:
+    """`NASCIMENTOS` desligado: as rotas do dispositivo que nasce no GS não existem para a equipe (404)."""
+    if not get_settings().nascimentos:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Não encontrado")
+
+
 def _no_historico(db: Session, usina: PlantLink, linha: DeviceLink, antes: str | None, depois: str, gerente: User
                   ) -> None:
     quem = f"{codigo_do_dispositivo(linha.id)} {linha.nome}: "
@@ -384,6 +392,7 @@ def _no_historico(db: Session, usina: PlantLink, linha: DeviceLink, antes: str |
 def nascimentos_da_usina(usina_id: int, db: Session = Depends(get_db),
                          gerente: User = Depends(gestor_empresa_atual)) -> NascimentosOut:
     """Os dispositivos cadastrados no GS para nascer no meuWatt, em qualquer estado, na ordem do número."""
+    _nascimentos_ligados()
     usina = _usina(db, gerente, usina_id)
     return NascimentosOut(nascimentos=[_nascimento(n, d) for n, d in nascimentos.da_usina(db, usina)])
 
@@ -394,6 +403,7 @@ def cadastrar_nascimento(usina_id: int, body: NascimentoIn, db: Session = Depend
                          gerente: User = Depends(gestor_empresa_atual)) -> NascimentoOut:
     """O gerente cadastra o medidor da fronteira ou a string que ainda não existe no meuWatt. O dispositivo ganha o
     número do GS na hora e fica aguardando: o meuWatt busca, cria e devolve a referência (ou a recusa, com a frase)."""
+    _nascimentos_ligados()
     usina = _usina(db, gerente, usina_id)
     try:
         pedido, linha = nascimentos.criar(db, usina, tipo=body.tipo, nome=body.nome, pai_gd=body.pai,
@@ -410,6 +420,7 @@ def cadastrar_nascimento(usina_id: int, body: NascimentoIn, db: Session = Depend
 def corrigir_nascimento(usina_id: int, gd: int, body: NascimentoCorrigidoIn, db: Session = Depends(get_db),
                         gerente: User = Depends(gestor_empresa_atual)) -> NascimentoOut:
     """O cadastro que o meuWatt recusou, corrigido, volta a aguardar com o mesmo número. O tipo não muda."""
+    _nascimentos_ligados()
     usina = _usina(db, gerente, usina_id)
     try:
         pedido, linha = nascimentos.reenviar(db, usina, gd, nome=body.nome, pai_gd=body.pai, atributos=body.atributos)
@@ -426,6 +437,7 @@ def cancelar_nascimento(usina_id: int, gd: int, db: Session = Depends(get_db),
                         gerente: User = Depends(gestor_empresa_atual)) -> NascimentoOut:
     """Cancela o que ainda não nasceu (aguardando ou recusado). O número não volta a ser de outro dispositivo.
     Cancelar de novo é 200 sem mudar; o que já nasceu é 409 (remove-se no meuWatt)."""
+    _nascimentos_ligados()
     usina = _usina(db, gerente, usina_id)
     try:
         era = nascimentos.da_usina_um(db, usina, gd)[0].estado

@@ -54,6 +54,7 @@ def db():
 def http(db, monkeypatch):
     for s, chave in CHAVES.items():
         monkeypatch.setattr(get_settings(), f"{s}_chave_interna", chave)
+    monkeypatch.setattr(get_settings(), "nascimentos", True)   # nasce desligado; o desligado tem o teste dele
     monkeypatch.setattr(acessos, "_ultimos", {})           # o agrupamento do registro é da memória do processo
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -644,6 +645,7 @@ def _roteiro(monkeypatch, com_a_guarda: bool) -> list:
     with monkeypatch.context() as mp:
         for s, chave in CHAVES.items():
             mp.setattr(get_settings(), f"{s}_chave_interna", chave)
+        mp.setattr(get_settings(), "nascimentos", True)
         mp.setattr(acessos, "_ultimos", {})
         if not com_a_guarda:
             mp.setattr(interno_dispositivos.nascimentos, "seguram_a_foto", lambda *a, **k: ([], []))
@@ -688,6 +690,42 @@ def test_a_usina_sem_nascimento_aguardando_responde_a_lista_como_antes_byte_a_by
     assert [s for s, *_ in com[:8]] == [200, 200, 200, 200, 200, 422, 422, 200]
     assert com == sem
     assert b'"criados":2' in com[3][1] and b"ssu:31" in com[3][1]      # a referência nova entrou, com número novo
+
+
+# --------------------------------------------------------------------------- NASCIMENTOS desligado
+def test_desligado_as_rotas_se_fecham_e_a_lista_do_meuwatt_segue_como_antes(http, db, monkeypatch):
+    """Nasce desligado (`NASCIMENTOS` falso): as quatro rotas da equipe são 404 e não criam pedido, as duas da máquina
+    são 503 (depois da chave e do sistema), e a lista com referência que o GS não conhece entra (200)."""
+    assert type(get_settings()).model_fields["nascimentos"].default is False      # o padrão
+    monkeypatch.setattr(get_settings(), "nascimentos", False)
+    c = _cenario(db)
+    antes = _estado(db)
+    corpo = {"tipo": "medidor_ssu", "nome": "SSU", "atributos": dict(MEDIDOR)}
+    for r in (http.get(_url(c["ib"]), headers=_g(c["g"])), http.post(_url(c["ib"]), headers=_g(c["g"]), json=corpo),
+              http.put(_url(c["ib"], 1), headers=_g(c["g"]), json={"nome": "SSU", "atributos": dict(MEDIDOR)}),
+              http.delete(_url(c["ib"], 1), headers=_g(c["g"]))):
+        assert (r.status_code, r.json()["detail"]) == (404, "Não encontrado")
+    desligado = (503, "O Gestão Solar ainda não cria dispositivo em outro sistema neste ambiente.")
+    for r in (http.get(MAQUINA, headers=_h()),
+              http.put(f"{MAQUINA}/1", headers=_h(), json={"resultado": "criado", "ref": "ssu:31"})):
+        assert (r.status_code, r.json()["detail"]) == desligado
+    assert http.get(MAQUINA, headers=_h(chave="errada")).status_code == 401      # a chave vem antes
+    assert http.get(MAQUINA, headers=_h("meuplano")).status_code == 403         # e o sistema também
+    assert _estado(db) == antes
+    r = http.put(_foto(c["ib"]), headers=_h(), json={"dispositivos": [*LISTA, {"ref": "ssu:31", "tipo": "medidor_ssu",
+                                                                                   "nome": "SSU", "pai": None}]})
+    assert r.status_code == 200, r.text
+    assert db.query(Nascimento).count() == 0
+
+
+def test_desligado_com_pedido_de_antes_a_guarda_ainda_evita_o_dobro(http, c, db, monkeypatch):
+    """O pedido que ficou aguardando quando alguém desligou: a guarda da foto continua (é ela que impede o medidor em
+    dobro); sai religando a chave e cancelando o pedido (o cancelar também fica fechado enquanto ela está desligada)."""
+    gd = _medidor(http, c)["gd"]
+    monkeypatch.setattr(get_settings(), "nascimentos", False)
+    r = http.put(_foto(c["ib"]), headers=_h(), json={"dispositivos": [*LISTA, {"ref": "ssu:31", "tipo": "medidor_ssu",
+                                                                                   "nome": "SSU", "pai": None}]})
+    assert r.status_code == 409 and r.json()["detail"]["nascimentos_abertos"] == [gd], r.text
 
 
 def test_a_guarda_nao_grava_nem_olha_a_lista_quando_nada_aguarda(db, http):

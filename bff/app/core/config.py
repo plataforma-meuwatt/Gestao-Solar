@@ -165,6 +165,12 @@ class Settings(BaseSettings):
     #: `FICHAS_TETO_CORPO`: quantos bytes cabem num pedido de gravação.
     fichas_teto_corpo: int = 3_000_000
 
+    # ── o dispositivo que nasce no GS (guarda-chuva, fase 5, 30/11/2026; `services/nascimentos.py`) ──
+    #: `NASCIMENTOS`: falso = as rotas do dispositivo que nasce no GS ficam fechadas (as da equipe 404, as da máquina
+    #: 503) e nenhum pedido novo é criado. A guarda da foto continua: sem pedido aguardando ela não segura nada, e com
+    #: um que ficou de antes ela ainda evita o dispositivo em dobro.
+    nascimentos: bool = False
+
     # ── o helper (mw-modbus-helper) pelo assistente ─────────────────────────
     #: A porta do bot do helper (contrato `docs/bot.md` do helper): pelo túnel SSH reverso,
     #: `http://10.0.1.1:18080`, só de dentro da rede `coolify`. Vazio = o assistente não
