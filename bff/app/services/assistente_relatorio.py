@@ -84,11 +84,11 @@ def _motivo(e: httpx.HTTPStatusError, os_id: int, acao: str, nada_feito: bool = 
     return f"O meuPlano recusou ({st}): {detalhe_do_upstream(e.response) or 'sem detalhe'}."
 
 
-async def _mandar(ctx, raw: bytes, titulo: str) -> dict:
+async def _mandar(ctx, raw: bytes, titulo: str, nome: str | None = None, mime: str = "application/pdf") -> dict:
     from app.clients import whatsapp
-    nome = _nome_do_arquivo(titulo)
+    nome = nome or _nome_do_arquivo(titulo)
     r = await whatsapp.enviar_conteudo(telefone=ctx.telefone, tipo="document", arquivo=raw, filename=nome,
-                                       mime="application/pdf", texto=titulo)
+                                       mime=mime, texto=titulo)
     ok = bool(r and r.get("ok"))
     if ok:
         ctx.enviados.append(nome)

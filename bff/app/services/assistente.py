@@ -232,9 +232,16 @@ async def _pdfs_dos_links(ctx: ger.Contexto, texto: str, para_assinar: list | No
             if para_assinar is not None:                  # o link do PDF SEM assinatura não sai como se fosse o pedido
                 texto = texto.replace(url, "(não consegui baixar o PDF para assinar: peça de novo)")
             continue
-        if "pdf" not in resp.headers.get("content-type", ""):
-            continue
+        tipo = resp.headers.get("content-type", "")
         nome = re.search(r'filename="([^"]+)"', resp.headers.get("content-disposition", ""))
+        if "wordprocessingml" in tipo:                    # o Word da proposta (01/12/2026: "me dá o word")
+            arq = nome.group(1) if nome else "Documento.docx"
+            if (await relatorio._mandar(ctx, resp.content, re.sub(r"(?i)\.docx$", "", arq), nome=arq,
+                                        mime=tipo.split(";")[0].strip()))["enviado_no_chat"]:
+                texto = texto.replace(url, "(o Word vai aqui no chat)")
+            continue
+        if "pdf" not in tipo:
+            continue
         titulo = re.sub(r"(?i)\.pdf$", "", nome.group(1)) if nome else "Documento"
         # o PDF de OS e de tarefa pedido assinado vai à espera do PIN; o manual, o estoque etc. vão como sempre
         if para_assinar is not None and re.match(r"(?i)(?:os|ensaio)_\d+", nome.group(1) if nome else ""):

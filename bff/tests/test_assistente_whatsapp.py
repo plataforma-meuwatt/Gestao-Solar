@@ -4470,3 +4470,31 @@ async def test_senha_de_atuacao_de_palavra(db, helper_ligado):
     await h.usina_helper(ctx, {"rota": "/api/act", "corpo": {"acao": "off"}})
     h.mostrada(numero.id)
     assert (await h.confirmar_por_mensagem(db, numero, numero.telefone, "482913")).startswith("✅")
+
+
+async def test_o_word_da_proposta_vai_como_arquivo_docx(monkeypatch):
+    """"Me dá o Word" (01/12/2026): o link do .docx do meuPlano vira o arquivo no chat, com o nome e o tipo do Word."""
+    from types import SimpleNamespace
+
+    import httpx
+
+    from app.clients import whatsapp as wa
+    from app.core.config import get_settings
+    docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    url = get_settings().meuplano_api_url.rstrip("/") + "/api/public/share/abc/items/9/download"
+    resp = httpx.Response(200, content=b"PK\x03\x04", request=httpx.Request("GET", url), headers={
+        "content-type": docx, "content-disposition": 'attachment; filename="Proposta OM-26-01.docx"'})
+    mandados = []
+
+    async def _baixar(u):
+        return resp
+
+    async def _enviar(**k):
+        mandados.append(k)
+        return {"ok": True}
+
+    monkeypatch.setattr(assistente, "_baixar", _baixar)
+    monkeypatch.setattr(wa, "enviar_conteudo", _enviar)
+    ctx = SimpleNamespace(telefone="+5517997377626", enviados=[])
+    assert await assistente._pdfs_dos_links(ctx, f"Word: {url}") == "Word: (o Word vai aqui no chat)"
+    assert mandados[0]["filename"] == "Proposta OM-26-01.docx" and mandados[0]["mime"] == docx
