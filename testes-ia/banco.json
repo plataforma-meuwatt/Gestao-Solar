@@ -3616,5 +3616,24 @@
       "minha_caixa"
     ],
     "origem": "caixa pessoal 01/12/2026"
+  },
+  {
+    "frase": "Onde eu adiciono as fotos no check-list?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #690 · 25/11/2026 (dúvida sobre o meuPlano vai à manutenção)"
+  },
+  {
+    "frase": "qual a sennha geralmente instalada nos loggers da huawei? me faça a lista com todas e me envie aqui",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #784 · 27/11/2026 (senha de equipamento sempre pelo meuPlano)"
+  },
+  {
+    "frase": "[📷 1 foto(s) recebida(s), ainda não anexada(s)]",
+    "espera": [],
+    "origem": "log #645 · 24/11/2026 (foto sem texto: pergunta a que se refere)"
   }
 ]
