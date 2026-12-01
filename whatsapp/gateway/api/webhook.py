@@ -31,7 +31,7 @@ from gateway.core.db import SessionLocal, get_db
 from gateway.core.seguranca import CABECALHO_ASSINATURA, assinatura_confere
 from gateway.meta import graph
 from gateway.models.mensagem import WebhookEvento
-from gateway.services import credenciais, notificacao_bff, recebimento
+from gateway.services import caixa, credenciais, notificacao_bff, recebimento
 
 router = APIRouter(tags=["webhook"])
 log = logging.getLogger(__name__)
@@ -77,11 +77,15 @@ SEM_RESPOSTA = {"reaction", "sticker", "system", "ephemeral", "request_welcome",
 RECENTE_S = 120
 
 
-def _a_responder(dados: dict) -> list[str]:
-    """Os wamids das mensagens novas desta entrega que o bot vai responder (status de envio não contam)."""
+def _a_responder(dados: dict, do_bot: str | None = None) -> list[str]:
+    """Os wamids das mensagens novas desta entrega que o bot vai responder (status de envio não contam). Só as do
+    número do bot (`do_bot`): a do número pessoal de alguém é da caixa dela, e o bot não responde."""
     agora, wamids = time.time(), []
     for e in dados.get("entry") or []:
         for c in e.get("changes") or []:
+            nosso = str(((c.get("value") or {}).get("metadata") or {}).get("phone_number_id") or "")
+            if do_bot and nosso and nosso != do_bot:
+                continue
             for m in (c.get("value") or {}).get("messages") or []:
                 try:
                     recente = agora - int(m.get("timestamp") or 0) < RECENTE_S
@@ -98,7 +102,7 @@ async def _digitando_ja(cred, dados: dict) -> None:
     reabrir a conexão), de 4 a 21 s de tela parada (medido em 01/11/2026). Melhor esforço, no máximo 3 s."""
     if not cred.envio_pronto:
         return
-    for wamid in _a_responder(dados):
+    for wamid in _a_responder(dados, cred.phone_number_id):
         try:
             await asyncio.wait_for(graph.digitando(token=cred.token, phone_number_id=cred.phone_number_id,
                                                    wamid=wamid), 3)
@@ -126,6 +130,7 @@ async def _avisar_o_bff() -> None:
     db = SessionLocal()
     try:
         await notificacao_bff.avisar_pendentes(db)
+        await notificacao_bff.avisar_caixa_pendentes(db)
     except Exception:  # noqa: BLE001
         db.rollback()
         log.exception("webhook: aviso imediato ao BFF falhou (a varredura tenta de novo)")
@@ -162,5 +167,7 @@ async def receber(
     evento = recebimento.guardar(db, dados)
     tarefas.add_task(_processar_depois, evento.id)
     tarefas.add_task(_avisar_o_bff)
-    tarefas.add_task(_encaminhar, corpo, assinatura)
+    # A cópia crua só do que é do número do bot: a do número pessoal de alguém não sai daqui (caixa pessoal).
+    if caixa.numeros_do_corpo(dados) <= {cred.phone_number_id or ""} | {""}:
+        tarefas.add_task(_encaminhar, corpo, assinatura)
     return {"ok": True}

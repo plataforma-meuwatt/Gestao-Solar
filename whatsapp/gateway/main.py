@@ -55,6 +55,11 @@ async def uma_volta(db) -> tuple[int, int]:
     except Exception:  # noqa: BLE001
         db.rollback()
         log.exception("varredura: avisar o BFF dos status falhou")
+    try:
+        avisados += await notificacao_bff.avisar_caixa_pendentes(db)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("varredura: avisar o BFF da caixa pessoal falhou")
     return retomados, avisados
 
 

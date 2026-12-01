@@ -255,6 +255,36 @@ e `rele_temperatura`; `estação solarimétrica`, `piranometro` e `datalogger`; 
 sugestão nunca é gravada sem o Salvar da pessoa. O que ela salva cai na mesma coluna (`mp_node_id`), com a mesma
 regra (um nó é uma posição só), e o meuPlano o recebe na leitura dele (`GET …/dispositivos`, o bloco `meuplano`).
 
+## A caixa pessoal do WhatsApp (só o meuPlano, 01/12/2026)
+
+O número pessoal de cada pessoa (Meu WhatsApp, `wa_contas` do gateway) é a CAIXA dela, cifrada com a chave dela.
+O gerente, o admin da empresa e o admin da plataforma não leem por rota nenhuma. Só fica público o que ela põe num assunto
+do help-desk. A porta é a dos sistemas, com duas exigências a mais:
+
+- só o `X-Sistema: meuplano` entra (os outros sistemas levam 404);
+- a sessão do passe (`X-Sessao-GS`) é obrigatória, sem a transição dos 60 dias.
+
+A caixa é sempre a do `X-Usuario-GS`. Mensagem, conversa ou número que não são dela dão 404, com a mesma frase de "não existe".
+
+| Rota (`/api/v1/interno/caixa`) | O quê |
+|---|---|
+| `GET /conversas` | lista, uma por (phone_number_id, wa_id): `{phone_number_id, wa_id, telefone, nome, ultima:{…mensagem…}, ligacao:{assunto_id}\|null}` |
+| `GET /conversas/{phone_number_id}/{wa_id}/mensagens?antes=&limite=50` | as mensagens, abertas |
+| `POST /publicar {mensagem_ids, assunto_id}` | as mensagens inteiras, para o meuPlano gravar no assunto; tudo ou nada |
+| `PUT /ligacoes {phone_number_id, wa_id, assunto_id}` | liga e devolve a conversa inteira até agora |
+| `DELETE /ligacoes/{phone_number_id}/{wa_id}` | desliga; o que já foi fica |
+| `POST /enviar {phone_number_id, wa_id, texto}` | o composer: sai pelo token do número DELA; 409 = fora da janela de 24 h ou número desconectado |
+| `GET /midia/{mensagem_id}` | o arquivo, baixado da Meta com o token do número dela |
+
+A mensagem é `{id, wamid, direcao, phone_number_id, wa_id, telefone, nome_perfil, tipo, texto, midia{mime,nome,legenda},
+ocorrida_em, status, origem}`. A `origem` vale `celular` (o eco do aplicativo), `historico` (os 6 meses do celular) ou
+`caixa` (o composer).
+
+**O que o GS empurra.** Enquanto a conversa estiver ligada, o GS manda cada mensagem nova dela (entrada, eco, envio):
+`POST {MEUPLANO_API_URL}/api/v1/interno/gs/helpdesk/mensagens`, com `X-Chave-Interna` = a chave do meuPlano e o corpo
+`{assunto_id, gs_user_id, mensagem}`; a mensagem com arquivo leva `midia.conteudo_b64` (até 16 MB; acima, só a legenda). Lá é idempotente pelo `wamid` em cada assunto. Sem 2xx, o gateway avisa de novo na
+varredura. O 404 (o assunto sumiu) desliga a conversa aqui.
+
 ## "Parecida"
 
 O nome igual depois de tirar acento, "UFV" e pontuação, um contido no outro, a mesma palavra marcante com o mesmo

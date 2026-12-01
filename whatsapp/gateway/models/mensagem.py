@@ -111,6 +111,12 @@ class Mensagem(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    #: A CAIXA PESSOAL (01/12/2026): a mensagem passou pelo número pessoal de alguém (`wa_contas`). Ela é só dessa
+    #: pessoa: texto, arquivo, nome do contato e botão ficam em `conteudo_cifrado`, com a chave DELA
+    #: (`cripto.cifrar_da_pessoa`), e as colunas em claro ficam nulas. Nulo = o número da plataforma (o bot).
+    gs_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    conteudo_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     criada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

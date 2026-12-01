@@ -134,6 +134,8 @@ const MENU_EMPRESA: ItemMenu[] = [
   // O bot do WhatsApp de cada pessoa da empresa: celular, o token DELA e o que o
   // assistente responde (meuWatt, meuPlano, helper — um, dois ou todos).
   { para: '/minha-empresa/bot', rotulo: 'Bot do WhatsApp', icone: Bot },
+  // O WhatsApp pessoal DELE (a caixa que só ele lê, 01/12/2026): o mesmo do técnico.
+  { para: '/meu-whatsapp', rotulo: 'Meu WhatsApp', icone: MessageCircle },
   // As regras e lembretes que as pessoas criaram pelo bot: o gerente liga, pausa, põe em ensaio e apaga (26/11/2026).
   // Só aqui: a plataforma terá a dela.
   { para: '/minha-empresa/automacoes', rotulo: 'Automações', icone: Workflow },
@@ -728,7 +730,8 @@ export function SoEmpresa({ children }: { children: React.ReactNode }) {
 
 /** Guarda da tela do técnico — mesmo motivo de `SoEmpresa`: é outro cliente HTTP. */
 export function SoTecnico({ children }: { children: React.ReactNode }) {
-  const ehTecnico = useAuth((s) => s.escopo === 'tecnico')
+  // "Meu WhatsApp" é de qualquer pessoa do oem-gs desde 01/12/2026: o técnico e o gerente.
+  const ehTecnico = useAuth((s) => s.escopo === 'tecnico' || s.escopo === 'empresa')
   if (!ehTecnico) return <SemAcesso />
   return <>{children}</>
 }

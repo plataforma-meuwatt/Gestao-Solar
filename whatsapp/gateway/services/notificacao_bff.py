@@ -70,6 +70,8 @@ async def _avisar_pendentes(db: Session, limite: int) -> int:
             .where(
                 Mensagem.direcao == "entrada",
                 Mensagem.notificada_bff_em.is_(None),
+                # a caixa pessoal NUNCA vai ao bot (`avisar_caixa_pendentes`, sem conteúdo)
+                Mensagem.gs_user_id.is_(None),
             )
             .order_by(Mensagem.id)
             .limit(limite)
@@ -140,6 +142,7 @@ async def avisar_status_pendentes(db: Session, limite: int = LOTE) -> int:
                 Mensagem.direcao == "saida",
                 Mensagem.wamid.is_not(None),
                 Mensagem.status_em.is_not(None),
+                Mensagem.gs_user_id.is_(None),
                 (Mensagem.notificada_bff_em.is_(None))
                 | (Mensagem.status_em > Mensagem.notificada_bff_em),
             )
@@ -177,3 +180,46 @@ async def avisar_status_pendentes(db: Session, limite: int = LOTE) -> int:
             enviadas += 1
     db.commit()
     return enviadas
+
+
+# ── a caixa pessoal: só o FATO, sem o conteúdo ──────────────────────────────
+
+CAMINHO_CAIXA = "/api/v1/interno/whatsapp/caixa"
+
+
+async def avisar_caixa_pendentes(db: Session, limite: int = 200) -> int:
+    """Avisa o BFF de que entrou mensagem na caixa de alguém (entrada, eco do celular, histórico, envio dela): só o id,
+    a dona, o número e o contato. É o que faz a conversa LIGADA a um assunto do help-desk chegar lá; o BFF pede o
+    conteúdo pela porta da caixa quando há ligação, e responde quais ids tratou (os outros voltam na próxima volta)."""
+    async with _AVISANDO:
+        s = get_settings()
+        pendentes = list(db.scalars(
+            select(Mensagem)
+            .where(Mensagem.gs_user_id.is_not(None), Mensagem.notificada_bff_em.is_(None),
+                   Mensagem.wamid.is_not(None))
+            .order_by(Mensagem.id).limit(limite)
+        ).all())
+        if not pendentes:
+            return 0
+        agora = datetime.now(UTC)
+        if not s.bff_url or not s.whatsapp_chave_interna:
+            for m in pendentes:
+                m.notificada_bff_em = agora
+            db.commit()
+            return 0
+        corpo = {"mensagens": [{"id": m.id, "gs_user_id": m.gs_user_id, "phone_number_id": m.phone_number_id,
+                                "wa_id": m.wa_id} for m in pendentes]}
+        try:
+            async with httpx.AsyncClient(timeout=60) as cliente:
+                r = await cliente.post(s.bff_url.rstrip("/") + CAMINHO_CAIXA, json=corpo,
+                                       headers={CABECALHO_CHAVE_INTERNA: s.whatsapp_chave_interna})
+                r.raise_for_status()
+                tratadas = set(r.json().get("tratadas") or [])
+        except (httpx.HTTPError, ValueError) as e:
+            log.warning("aviso da caixa ao BFF falhou: %s", e)
+            return 0
+        for m in pendentes:
+            if m.id in tratadas:
+                m.notificada_bff_em = agora
+        db.commit()
+        return len(tratadas)

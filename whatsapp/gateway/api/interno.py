@@ -22,6 +22,7 @@ from gateway.core.db import get_db
 from gateway.core.seguranca import CABECALHO_CHAVE_INTERNA, chave_interna_confere
 from gateway.core.telefone import TelefoneInvalido, normalizar
 from gateway.models.mensagem import Mensagem, WebhookEvento
+from gateway.services import caixa as svc_caixa
 from gateway.services import contas as svc_contas
 from gateway.services import credenciais as svc
 from gateway.services import envio as svc_envio
@@ -660,12 +661,15 @@ def saude(db: Session = Depends(get_db)) -> SaudeOut:
         select(WebhookEvento.erro).where(com_erro).order_by(WebhookEvento.id.desc()).limit(1).scalar_subquery(),
         select(func.count()).select_from(Mensagem).where(
             Mensagem.direcao == "entrada", Mensagem.notificada_bff_em.is_(None),
-            Mensagem.criada_em.between(*janela),
+            Mensagem.criada_em.between(*janela), Mensagem.gs_user_id.is_(None),
         ).scalar_subquery(),
-        select(func.max(Mensagem.ocorrida_em)).where(Mensagem.direcao == "entrada").scalar_subquery(),
-        select(func.max(Mensagem.ocorrida_em)).where(Mensagem.direcao == "saida").scalar_subquery(),
+        # Só o número do bot: a caixa pessoal de alguém não aparece nem como hora (01/12/2026).
+        select(func.max(Mensagem.ocorrida_em)).where(
+            Mensagem.direcao == "entrada", Mensagem.gs_user_id.is_(None)).scalar_subquery(),
+        select(func.max(Mensagem.ocorrida_em)).where(
+            Mensagem.direcao == "saida", Mensagem.gs_user_id.is_(None)).scalar_subquery(),
         select(func.max(Mensagem.status_em)).where(
-            Mensagem.direcao == "saida", Mensagem.status.in_(["entregue", "lida"])
+            Mensagem.direcao == "saida", Mensagem.status.in_(["entregue", "lida"]), Mensagem.gs_user_id.is_(None)
         ).scalar_subquery(),
     )).one()
     return SaudeOut(
@@ -677,3 +681,63 @@ def saude(db: Session = Depends(get_db)) -> SaudeOut:
         ultima_enviada_em=linha[5],
         ultima_entregue_em=linha[6],
     )
+
+
+# ── a caixa pessoal: só a DONA lê (01/12/2026) ──────────────────────────────
+#
+# O `gs_user_id` é o da pessoa que está lendo, e o BFF o tira da sessão DELA (ou do passe do meuPlano em nome dela):
+# nenhuma rota aqui lista a caixa de outra pessoa, e a mensagem que não é de quem pede é 404, a mesma de "não existe".
+
+_NAO_E_DELA = "Mensagem não encontrada."
+
+
+@router.get("/caixa/{gs_user_id}/conversas", dependencies=[Depends(_porta)])
+def caixa_conversas(gs_user_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    return svc_caixa.conversas(db, gs_user_id)
+
+
+@router.get("/caixa/{gs_user_id}/conversas/{phone_number_id}/{wa_id}", dependencies=[Depends(_porta)])
+def caixa_mensagens(gs_user_id: int, phone_number_id: str, wa_id: str, antes: int | None = None,
+                    limite: int = 50, tudo: bool = False, db: Session = Depends(get_db)) -> list[dict]:
+    if tudo:
+        return svc_caixa.da_conversa(db, gs_user_id, phone_number_id, wa_id)
+    return svc_caixa.mensagens(db, gs_user_id, phone_number_id, wa_id, antes=antes, limite=limite)
+
+
+class LerIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/caixa/{gs_user_id}/ler", dependencies=[Depends(_porta)])
+def caixa_ler(gs_user_id: int, corpo: LerIn, db: Session = Depends(get_db)) -> list[dict]:
+    lidas = svc_caixa.ler(db, gs_user_id, corpo.ids)
+    if lidas is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _NAO_E_DELA)
+    return lidas
+
+
+@router.get("/caixa/{gs_user_id}/midia/{mensagem_id}", dependencies=[Depends(_porta)])
+async def caixa_midia(gs_user_id: int, mensagem_id: int, db: Session = Depends(get_db)) -> Response:
+    conteudo, tipo, erro = await svc_caixa.midia(db, gs_user_id, mensagem_id)
+    if conteudo is None:
+        if erro:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, erro)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _NAO_E_DELA)
+    return Response(content=conteudo, media_type=tipo or "application/octet-stream")
+
+
+class EnviarDaCaixaIn(BaseModel):
+    phone_number_id: str = Field(min_length=1)
+    wa_id: str = Field(min_length=1)
+    texto: str = Field(min_length=1, max_length=4096)
+
+
+@router.post("/caixa/{gs_user_id}/enviar", dependencies=[Depends(_porta)])
+async def caixa_enviar(gs_user_id: int, corpo: EnviarDaCaixaIn, db: Session = Depends(get_db)) -> dict:
+    try:
+        r = await svc_caixa.enviar(db, gs_user_id, corpo.phone_number_id, corpo.wa_id, corpo.texto)
+    except svc_caixa.ForaDaJanela as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    if r is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Número não encontrado.")
+    return r

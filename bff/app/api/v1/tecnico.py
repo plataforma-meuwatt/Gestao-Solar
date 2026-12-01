@@ -1,5 +1,8 @@
 """O portão do técnico: o WhatsApp Business DELE, e mais nada.
 
+Desde 01/12/2026 o "Meu WhatsApp" (as rotas `/whatsapp`) é de QUALQUER pessoa do oem-gs, o gerente também
+(`pessoa_do_oem`): o número é a caixa pessoal dela, que só ela lê (`services/caixa_pessoal`).
+
 O técnico da empresa de O&M entra no painel para conectar o número dele pelo Embedded
 Signup da Meta. É esse número que o help-desk do meuPlano passa a usar nas conversas dos
 tickets dele (fase T4 de `docs/PLANO_WHATSAPP_TECNICOS.md`).
@@ -20,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.clients import whatsapp as gateway
 from app.core.db import get_db
-from app.core.security import tecnico_atual
+from app.core.security import pessoa_do_oem, tecnico_atual
 from app.models.integracao import Produto
 from app.models.user import User
 from app.services import empresas, vinculos
@@ -55,7 +58,7 @@ class EuOut(BaseModel):
 
 
 @router.get("/eu", response_model=EuOut)
-def eu(db: Session = Depends(get_db), tecnico: User = Depends(tecnico_atual)) -> EuOut:
+def eu(db: Session = Depends(get_db), tecnico: User = Depends(pessoa_do_oem)) -> EuOut:
     v = vinculos.obter(db, tecnico.id, Produto.MEUPLANO)
     empresa = empresas.por_id(db, empresas.empresa_exigida(tecnico))
     return EuOut(
@@ -94,7 +97,7 @@ class WhatsappOut(BaseModel):
 
 
 @router.get("/whatsapp", response_model=WhatsappOut)
-async def meu_whatsapp(tecnico: User = Depends(tecnico_atual)) -> WhatsappOut:
+async def meu_whatsapp(tecnico: User = Depends(pessoa_do_oem)) -> WhatsappOut:
     try:
         cfg = await gateway.configuracao_das_contas()
         contas = await gateway.contas_de(tecnico.id)
@@ -118,7 +121,7 @@ class ResultadoOut(BaseModel):
 
 
 @router.post("/whatsapp", response_model=ResultadoOut)
-async def conectar(corpo: ConectarIn, tecnico: User = Depends(tecnico_atual)) -> ResultadoOut:
+async def conectar(corpo: ConectarIn, tecnico: User = Depends(pessoa_do_oem)) -> ResultadoOut:
     """Responde 200 com `ok: false` quando a Meta recusa: o erro é do fluxo, não da
     requisição, e a tela precisa da frase inteira."""
     try:
@@ -140,7 +143,7 @@ async def conectar(corpo: ConectarIn, tecnico: User = Depends(tecnico_atual)) ->
 
 
 @router.delete("/whatsapp/{phone_number_id}", status_code=204)
-async def desconectar(phone_number_id: str, tecnico: User = Depends(tecnico_atual)) -> None:
+async def desconectar(phone_number_id: str, tecnico: User = Depends(pessoa_do_oem)) -> None:
     try:
         await gateway.desconectar_conta(phone_number_id, tecnico.id, tecnico.identificacao)
     except gateway.GatewayIndisponivel as exc:

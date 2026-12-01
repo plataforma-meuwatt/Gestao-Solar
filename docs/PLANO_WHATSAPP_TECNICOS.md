@@ -305,3 +305,35 @@ Em Painel → WhatsApp, com o app **da plataforma** (não o da Splendor):
 [onb]: https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider/
 [coex]: https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users/
 [preco]: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
+
+## 10. A caixa pessoal (01/12/2026, a regra do dono)
+
+O número conectado em Meu WhatsApp é a caixa da pessoa, e só ela a lê. Gestor, admin da empresa e admin da plataforma
+não a leem por rota nenhuma: site, app, bot ou MCP. Só fica público o que ela põe num assunto do help-desk: uma
+mensagem, ou a conversa LIGADA ao assunto. O bot procura só na caixa de quem fala com ele, e o log do bot não guarda
+o texto.
+
+- **"Meu WhatsApp" para qualquer pessoa do oem-gs**, o gerente também. A guarda é `pessoa_do_oem`, as rotas são as
+  mesmas `/api/tecnico/whatsapp*`, e o item fica no menu da empresa.
+- **Gateway.** A mensagem que passa por um número de `wa_contas` vai à caixa:
+  - `wa_mensagens.gs_user_id` + `conteudo_cifrado`, com a chave derivada por pessoa (`cripto.cifrar_da_pessoa`);
+  - as colunas em claro ficam nulas;
+  - o evento cru perde o conteúdo depois de processado;
+  - essa mensagem NUNCA vai a `/evento` (o bot), nem ao "digitando…", à cópia crua (`ENCAMINHAR_URLS`), à trilha de
+    status ou à saúde.
+  - O `history` do celular e o eco entram na caixa. O envio sai pelo token do número, só na janela de 24 h.
+  - Migration `f4a6c8e0b2d4`.
+- **BFF.**
+  - `POST /api/v1/interno/whatsapp/caixa`: o gateway avisa só o fato. A conversa ligada vai ao meuPlano; a outra fica.
+  - `/api/v1/interno/caixa/*`: só o meuPlano entra, com a sessão do passe da própria pessoa (contrato no
+    `CONTRATO_SISTEMAS.md`).
+  - `gs_caixa_ligacoes`, migration `c9e1a3b5d7f0`.
+  - A ferramenta `minha_caixa` do bot: o turno que a usa fica fora do Log e da cópia do gateway.
+- **Testes.**
+  - No gateway, `tests/test_caixa.py`: cifrada e fora do evento cru; a chave de outra pessoa não abre; nunca vai ao
+    bot; 404 com o id de outra pessoa em todos os caminhos; histórico; envio só na janela.
+  - No BFF, `tests/test_caixa_pessoal.py`: gerente e admin levam 404 em todos os caminhos; sem a sessão do passe,
+    ninguém lê; outro sistema não abre.
+  - Os dois arquivos têm um teste que quebra de propósito e prova que a suíte reprova.
+- **Fica com o meuPlano (T4).** Salvar mensagem, ligar conversa e o composer, pela porta acima, e a rota que recebe o
+  empurrão.

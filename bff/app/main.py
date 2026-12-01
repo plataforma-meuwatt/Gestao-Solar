@@ -30,6 +30,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api.v1 import (
     meuwatt_webhook,
     interno_termovision,
+    interno_caixa,
     interno_sistemas,
     interno_mapa_itens,
     interno_dispositivos,
@@ -332,6 +333,7 @@ app.include_router(avisos.router)
 app.include_router(meuwatt_webhook.router)
 app.include_router(termovision_aviso.router)
 app.include_router(interno_termovision.router)
+app.include_router(interno_caixa.router)
 app.include_router(interno_sistemas.router)
 app.include_router(interno_mapa_itens.router)
 app.include_router(interno_dispositivos.router)

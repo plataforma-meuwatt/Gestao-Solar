@@ -10,6 +10,7 @@ estado mais comum enquanto ninguém preencheu a tela, e dizer isso é metade do 
 """
 
 import asyncio
+from urllib.parse import quote
 from typing import Any
 
 import httpx
@@ -242,3 +243,40 @@ async def baixar_midia(mensagem_id: int) -> tuple[bytes, str | None]:
 
 async def digitando(wamid: str) -> None:
     await _req("POST", "/interno/digitando", json={"wamid": wamid})
+
+
+# ── a caixa pessoal: sempre com o id da DONA (tirado da sessão dela) ─────────
+
+
+async def caixa_conversas(gs_user_id: int) -> list[dict[str, Any]]:
+    return await _req("GET", f"/interno/caixa/{int(gs_user_id)}/conversas")
+
+
+async def caixa_mensagens(gs_user_id: int, phone_number_id: str, wa_id: str, *, antes: int | None = None,
+                          limite: int = 50, tudo: bool = False) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"limite": limite, "tudo": tudo}
+    if antes:
+        params["antes"] = antes
+    return await _req("GET", f"/interno/caixa/{int(gs_user_id)}/conversas/{quote(phone_number_id, safe='')}/"
+                             f"{quote(wa_id, safe='')}", params=params)
+
+
+async def caixa_ler(gs_user_id: int, ids: list[int]) -> list[dict[str, Any]]:
+    return await _req("POST", f"/interno/caixa/{int(gs_user_id)}/ler", json={"ids": ids})
+
+
+async def caixa_enviar(gs_user_id: int, phone_number_id: str, wa_id: str, texto: str) -> dict[str, Any]:
+    return await _req("POST", f"/interno/caixa/{int(gs_user_id)}/enviar",
+                      json={"phone_number_id": phone_number_id, "wa_id": wa_id, "texto": texto})
+
+
+async def caixa_midia(gs_user_id: int, mensagem_id: int) -> tuple[bytes, str | None]:
+    try:
+        async with httpx.AsyncClient(timeout=60) as cliente:
+            r = await cliente.get(f"{_base()}/interno/caixa/{int(gs_user_id)}/midia/{int(mensagem_id)}",
+                                  headers={CABECALHO_CHAVE: get_settings().whatsapp_chave_interna})
+    except httpx.RequestError as exc:
+        raise GatewayIndisponivel(f"Não foi possível falar com o gateway de WhatsApp: {exc}") from None
+    if r.status_code >= 400:
+        raise GatewayIndisponivel(f"O gateway não entregou o arquivo ({r.status_code}).", status=r.status_code)
+    return r.content, r.headers.get("content-type")

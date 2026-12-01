@@ -63,6 +63,7 @@ class Eco:
     ocorrida_em: datetime
     texto: str | None = None
     phone_number_id: str | None = None
+    midia: dict[str, Any] | None = None
 
 
 @dataclass
@@ -80,11 +81,29 @@ class AvisoDeConta:
 
 
 @dataclass
+class DoHistorico:
+    """Uma mensagem do HISTÓRICO do celular (campo `history`, até 6 meses, na coexistência): vai à caixa pessoal.
+
+    `value.history[].threads[]` é uma conversa (`id` = o `wa_id` do contato) e `messages[]` as mensagens dela; a que
+    veio do contato tem `from` = o `id` da conversa, a outra saiu do celular da pessoa."""
+
+    wamid: str
+    wa_id: str
+    direcao: str
+    tipo: str
+    ocorrida_em: datetime
+    texto: str | None = None
+    midia: dict[str, Any] | None = None
+    phone_number_id: str | None = None
+
+
+@dataclass
 class Leitura:
     mensagens: list[MensagemRecebida] = field(default_factory=list)
     status: list[AvisoDeStatus] = field(default_factory=list)
     ecos: list[Eco] = field(default_factory=list)
     contas: list[AvisoDeConta] = field(default_factory=list)
+    historico: list[DoHistorico] = field(default_factory=list)
 
 
 def _lista(valor: Any) -> list[dict[str, Any]]:
@@ -252,8 +271,25 @@ def ler(corpo: dict[str, Any]) -> Leitura:
                         ocorrida_em=_quando(e.get("timestamp")),
                         texto=_texto_da_mensagem(e, tipo),
                         phone_number_id=nosso or None,
+                        midia=_midia(e, tipo),
                     )
                 )
+
+            for bloco in _lista(valor.get("history")):
+                for conversa in _lista(bloco.get("threads")):
+                    contato = str(conversa.get("id") or "")
+                    for h in _lista(conversa.get("messages")):
+                        wamid = str(h.get("id") or "")
+                        if not wamid or not contato:
+                            continue
+                        tipo = str(h.get("type") or "text")
+                        saida.historico.append(DoHistorico(
+                            wamid=wamid, wa_id=contato,
+                            direcao="entrada" if str(h.get("from") or "") == contato else "saida",
+                            tipo=tipo, ocorrida_em=_quando(h.get("timestamp")),
+                            texto=_texto_da_mensagem(h, tipo), midia=_midia(h, tipo),
+                            phone_number_id=nosso or None,
+                        ))
 
             # O nome do perfil vem numa lista IRMÃ das mensagens, casada pelo `wa_id`.
             perfis: dict[str, str] = {}

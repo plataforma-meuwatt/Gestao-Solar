@@ -378,6 +378,24 @@ def tecnico_atual(
     return usuario
 
 
+def pessoa_do_oem(
+    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+    request: Request = None,
+) -> User:
+    """Guarda do que é de QUALQUER pessoa do oem-gs, sobre ela mesma (o "Meu WhatsApp", 01/12/2026): a sessão do
+    técnico ou a do gerente, cada uma pela guarda dela. Nada daqui fala de outra conta."""
+    escopo = None
+    if cred is not None:
+        try:
+            escopo = jwt.get_unverified_claims(cred.credentials).get("escopo")
+        except JWTError:
+            escopo = None
+    if escopo == "tecnico":
+        return tecnico_atual(cred, db, request)
+    return gestor_empresa_atual(cred, db, request)
+
+
 def _conta_do_escopo(
     cred: HTTPAuthorizationCredentials | None, db: Session, escopo: str, recusa: str, request: Request | None = None
 ) -> User:

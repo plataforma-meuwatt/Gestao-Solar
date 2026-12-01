@@ -3602,5 +3602,19 @@
       "geracao"
     ],
     "origem": "log #787"
+  },
+  {
+    "frase": "O que o fornecedor da Huawei me falou no meu WhatsApp sobre o inversor?",
+    "espera": [
+      "minha_caixa"
+    ],
+    "origem": "caixa pessoal 01/12/2026"
+  },
+  {
+    "frase": "Acha a mensagem do Fulano no meu zap com o número do protocolo",
+    "espera": [
+      "minha_caixa"
+    ],
+    "origem": "caixa pessoal 01/12/2026"
   }
 ]

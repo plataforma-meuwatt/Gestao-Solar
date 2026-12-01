@@ -174,10 +174,10 @@ def test_evento_que_estoura_no_banco_nao_trava_os_outros(db, monkeypatch):
     bom = recebimento.guardar(db, _corpo_mensagem(wamid="wamid.BOM", texto="oi"))
     original = recebimento._aplicar_mensagem
 
-    def _estoura_no_ruim(sessao, m):
+    def _estoura_no_ruim(sessao, m, donas):
         if m.wamid == "wamid.RUIM":
             raise RuntimeError("StringDataRightTruncation simulado")
-        return original(sessao, m)
+        return original(sessao, m, donas)
 
     monkeypatch.setattr(recebimento, "_aplicar_mensagem", _estoura_no_ruim)
     assert recebimento.varrer(db) == 2

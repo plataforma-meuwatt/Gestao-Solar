@@ -228,6 +228,21 @@ export function MeuWhatsapp() {
                   funcionando no celular, e as conversas aparecem nos dois lugares.
                 </li>
               </ol>
+              <div className="text-sm text-rotulo mt-3 grid gap-1">
+                <p className="text-forte font-semibold">As conversas deste número são só suas</p>
+                <p>
+                  Ficam guardadas cifradas com uma chave sua. O gerente, o administrador da empresa e a
+                  plataforma não leem, por nenhuma tela, aplicativo, bot ou conector.
+                </p>
+                <p>
+                  Só fica público o que você mesmo põe num assunto do help-desk do meuPlano: uma mensagem
+                  que você escolhe, ou a conversa ligada ao assunto enquanto ela estiver ligada.
+                </p>
+                <p>
+                  Quando você pergunta ao assistente sobre as suas conversas, a IA as lê na hora da
+                  pergunta, só para responder a você. O texto não fica no registro do bot.
+                </p>
+              </div>
               {conectar.error ? <Erro className="mt-3">{mensagemDeErro(conectar.error)}</Erro> : null}
               {conectar.data && !conectar.data.ok ? (
                 <Erro className="mt-3">{conectar.data.detalhe}</Erro>

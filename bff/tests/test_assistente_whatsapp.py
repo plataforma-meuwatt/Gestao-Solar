@@ -299,7 +299,9 @@ def test_sem_o_token_a_parte_liberada_fica_parada_e_o_resto_do_cadastro_salva(db
                                                                            "procurar_consulta", "consultar",
                                                                            "grafico_de_series",
                                                                            # automações e memória: de quem usa o bot
-                                                                           *assistente.auto_bot.FERRAMENTAS]
+                                                                           *assistente.auto_bot.FERRAMENTAS,
+                                                                           # a caixa pessoal DELA (01/12/2026)
+                                                                           *assistente.caixa_bot.FERRAMENTAS]
     cadastro.liberar_bot(u, "bot_meuplano", True)          # já estava ligada: não reconfere
     assert u.bot_meuplano
 

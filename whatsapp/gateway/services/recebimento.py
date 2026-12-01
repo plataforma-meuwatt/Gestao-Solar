@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from gateway.core.telefone import normalizar
 from gateway.meta import payload as parser
 from gateway.models.mensagem import Mensagem, WebhookEvento, avanca
-from gateway.services import contas
+from gateway.services import caixa, contas
 
 log = logging.getLogger(__name__)
 
@@ -53,18 +53,17 @@ def guardar(db: Session, corpo: dict[str, Any]) -> WebhookEvento:
     return evento
 
 
-def _aplicar_mensagem(db: Session, m: parser.MensagemRecebida) -> bool:
+def _aplicar_mensagem(db: Session, m: parser.MensagemRecebida, donas: dict[str, int]) -> bool:
     """Grava a mensagem recebida. Devolve `True` quando ela é nova."""
     existente = db.scalar(select(Mensagem).where(Mensagem.wamid == m.wamid))
     if existente is not None:
         # Reentrega: atualiza só o que pode ter chegado depois (o nome do perfil costuma
         # vir na segunda). Não toca em texto nem em hora — a primeira versão é a boa.
-        if m.nome_perfil and not existente.nome_perfil:
+        if m.nome_perfil and not existente.nome_perfil and existente.gs_user_id is None:
             existente.nome_perfil = m.nome_perfil
         return False
 
-    db.add(
-        Mensagem(
+    _na_caixa_se_pessoal(db, donas, Mensagem(
             wamid=m.wamid,
             direcao="entrada",
             phone_number_id=m.phone_number_id,
@@ -80,12 +79,19 @@ def _aplicar_mensagem(db: Session, m: parser.MensagemRecebida) -> bool:
             # (ninguém do lado de cá leu ainda) e `pendente` faria a tela cobrar um envio.
             status="recebida",
             status_em=m.ocorrida_em,
-        )
-    )
+        ))
     return True
 
 
-def _aplicar_eco(db: Session, e: parser.Eco) -> bool:
+def _na_caixa_se_pessoal(db: Session, donas: dict[str, int], m: Mensagem) -> None:
+    """Grava; pelo número pessoal de alguém, na caixa DELA (cifrada), e não no caminho do bot."""
+    dona = donas.get(m.phone_number_id or "")
+    if dona is not None:
+        caixa.lacrar(m, dona)
+    db.add(m)
+
+
+def _aplicar_eco(db: Session, e: parser.Eco, donas: dict[str, int]) -> bool:
     """O técnico mandou pelo celular: entra como SAÍDA, já enviada, com origem `celular`.
 
     Idempotente pelo `wamid`, como a recebida. `enviada` e não `pendente`: ela já saiu do
@@ -93,8 +99,7 @@ def _aplicar_eco(db: Session, e: parser.Eco) -> bool:
     """
     if db.scalar(select(Mensagem.id).where(Mensagem.wamid == e.wamid)) is not None:
         return False
-    db.add(
-        Mensagem(
+    _na_caixa_se_pessoal(db, donas, Mensagem(
             wamid=e.wamid,
             direcao="saida",
             phone_number_id=e.phone_number_id,
@@ -102,12 +107,26 @@ def _aplicar_eco(db: Session, e: parser.Eco) -> bool:
             telefone=_telefone(e.wa_id),
             tipo=e.tipo,
             texto=e.texto,
+            midia=e.midia,
             ocorrida_em=e.ocorrida_em,
             status="enviada",
             status_em=e.ocorrida_em,
             origem="celular",
-        )
-    )
+        ))
+    return True
+
+
+def _aplicar_historico(db: Session, h: parser.DoHistorico, donas: dict[str, int]) -> bool:
+    """O histórico do celular entra só na caixa da dona do número; num número que não é pessoal, é descartado."""
+    if h.phone_number_id not in donas:
+        return False
+    if db.scalar(select(Mensagem.id).where(Mensagem.wamid == h.wamid)) is not None:
+        return False
+    _na_caixa_se_pessoal(db, donas, Mensagem(
+        wamid=h.wamid, direcao=h.direcao, phone_number_id=h.phone_number_id, wa_id=h.wa_id,
+        telefone=_telefone(h.wa_id), tipo=h.tipo, texto=h.texto, midia=h.midia, ocorrida_em=h.ocorrida_em,
+        status="recebida" if h.direcao == "entrada" else "enviada", status_em=h.ocorrida_em, origem="historico",
+    ))
     return True
 
 
@@ -137,19 +156,26 @@ def _aplicar_status(db: Session, s: parser.AvisoDeStatus) -> None:
 
 def processar(db: Session, evento: WebhookEvento) -> dict[str, int]:
     """Aplica uma entrega. Idempotente: rodar duas vezes não duplica nada."""
-    contagem = {"mensagens": 0, "novas": 0, "status": 0, "ecos": 0, "desconectadas": 0}
+    contagem = {"mensagens": 0, "novas": 0, "status": 0, "ecos": 0, "desconectadas": 0, "historico": 0}
     try:
         leitura = parser.ler(evento.corpo or {})
+        donas = caixa.donas(db, caixa.numeros_do_corpo(evento.corpo or {}))
         for m in leitura.mensagens:
             contagem["mensagens"] += 1
-            if _aplicar_mensagem(db, m):
+            if _aplicar_mensagem(db, m, donas):
                 contagem["novas"] += 1
         for s in leitura.status:
             contagem["status"] += 1
             _aplicar_status(db, s)
         for e in leitura.ecos:
-            if _aplicar_eco(db, e):
+            if _aplicar_eco(db, e, donas):
                 contagem["ecos"] += 1
+        for h in leitura.historico:
+            if _aplicar_historico(db, h, donas):
+                contagem["historico"] += 1
+        # O evento cru guardado perde o conteúdo do que veio por número pessoal: a caixa é a única cópia, e cifrada.
+        if donas:
+            evento.corpo = caixa.sem_o_privado(evento.corpo, set(donas))
         for aviso in leitura.contas:
             contagem["desconectadas"] += contas.aplicar_aviso(db, aviso)
 

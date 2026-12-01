@@ -101,3 +101,22 @@ def receber_status(corpo: StatusIn, db: Session = Depends(get_db)) -> dict[str, 
     )
     log.info("whatsapp status: wamid=%s status=%s casou=%s", corpo.wamid, corpo.status, casou)
     return {"ok": True, "atualizou": casou}
+
+
+class AvisoDaCaixa(BaseModel):
+    id: int
+    gs_user_id: int
+    phone_number_id: str
+    wa_id: str
+
+
+class AvisosDaCaixaIn(BaseModel):
+    mensagens: list[AvisoDaCaixa]
+
+
+@router.post("/caixa", dependencies=[Depends(_porta)])
+async def receber_caixa(corpo: AvisosDaCaixaIn, db: Session = Depends(get_db)) -> dict[str, list[int]]:
+    """Entrou mensagem na caixa PESSOAL de alguém (só o fato, sem o conteúdo). NUNCA vai ao bot: a da conversa ligada
+    a um assunto do help-desk vai ao meuPlano, a outra fica na caixa (`services/caixa_pessoal`)."""
+    from app.services import caixa_pessoal
+    return {"tratadas": await caixa_pessoal.tratar_avisos(db, [m.model_dump() for m in corpo.mensagens])}

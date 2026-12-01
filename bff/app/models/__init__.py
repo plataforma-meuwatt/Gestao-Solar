@@ -12,6 +12,7 @@ from app.models.contato import ContatoPreferencia, ContatoUsina
 from app.models.acesso import AcessoGS
 from app.models.conversa_whatsapp import ConversaWhatsapp, RegistroBot
 from app.models.empresa import Empresa, MembroDaEmpresa, Proprietaria
+from app.models.caixa_pessoal import LigacaoDaCaixa
 from app.models.fluxo_paradas import FluxoParadas
 from app.models.integracao import EstadoTeste, Integracao, Produto
 from app.models.mcp import TokenMcp
@@ -40,6 +41,7 @@ __all__ = [
     "MembroDaEmpresa",
     "RegistroBot",
     "FluxoParadas",
+    "LigacaoDaCaixa",
     "Pessoa",
     "User",
     "Perfil",

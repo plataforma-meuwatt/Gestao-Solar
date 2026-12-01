@@ -64,14 +64,15 @@ DO_GESTOR = {"painel_clientes.py", "empresa.py", "empresa_dispositivos.py"}
 #: onde mora o mapa. O dono de usina nunca a lê no GS. `interno_mapa_itens.py` (os itens do mapa, fase 2 do mapa novo) é a
 #: mesma porta: quem chama é o servidor do TermoVision, e a frase ("o meuWatt não respondeu") vai à tela dele.
 #: `interno_dispositivos.py` (o índice de dispositivos, pela porta da máquina) nem pessoa tem: só a chave do sistema, e a
-#: frase ("por enquanto, só do meuWatt") vai ao log do servidor que chamou.
+#: frase ("por enquanto, só do meuWatt") vai ao log do servidor que chamou. `interno_caixa.py` (a caixa pessoal do
+#: WhatsApp, 01/12/2026) só abre ao servidor do help-desk, e o nome aparece na conferência de quem chama, não numa frase.
 #:
 #: E uma exceção que mora FORA desta varredura (que só lê `app/api/v1`), escrita aqui para não passar escondida: a lista
 #: dos sistemas do login único (`services/login_externo.SISTEMAS`, Plano Casa GS de 24/11/2026) chega ao cliente como o
 #: nome dos botões "Entrar com o GS" / "Abrir o …". Ali o nome é o DESTINO, o sistema em que a pessoa vai cair, com a
 #: marca dele; as recusas da entrada só nomeiam esse destino.
 COM_MOTIVO = {"billing.py", "meuwatt_webhook.py", "interno_sistemas.py", "interno_mapa_itens.py",
-              "interno_dispositivos.py"}
+              "interno_dispositivos.py", "interno_caixa.py"}
 
 PRODUTOS = ("meuwatt", "meuplano")
 

@@ -57,3 +57,32 @@ def decifrar(valor: str) -> str:
             "Não foi possível abrir o segredo guardado. Isso acontece quando a "
             "GATEWAY_ENCRYPTION_KEY muda — grave as credenciais de novo pela tela."
         ) from exc
+
+
+# ── a caixa pessoal: uma chave por pessoa ─────────────────────────────────────
+
+
+@lru_cache(maxsize=1024)
+def _fernet_da_pessoa(gs_user_id: int) -> Fernet:
+    """A chave da caixa de UMA pessoa, derivada da do gateway (HMAC-SHA256 com o id dela). Um texto da caixa de A
+    não abre com a chave de B: copiar a linha para outra pessoa no banco não a entrega a ela."""
+    import base64
+    import hashlib
+    import hmac
+
+    chave = get_settings().gateway_encryption_key
+    if not chave:
+        _fernet()  # a mesma frase de "não configurada"
+    bruto = hmac.new(chave.encode(), f"caixa-pessoal:{int(gs_user_id)}".encode(), hashlib.sha256).digest()
+    return Fernet(base64.urlsafe_b64encode(bruto))
+
+
+def cifrar_da_pessoa(gs_user_id: int, valor: str) -> str:
+    return _fernet_da_pessoa(gs_user_id).encrypt(valor.encode()).decode()
+
+
+def decifrar_da_pessoa(gs_user_id: int, valor: str) -> str:
+    try:
+        return _fernet_da_pessoa(gs_user_id).decrypt(valor.encode()).decode()
+    except InvalidToken as exc:
+        raise SegredoInvalido("A mensagem não abre com a chave desta pessoa.") from exc

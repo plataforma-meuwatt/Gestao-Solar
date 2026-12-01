@@ -54,6 +54,7 @@ from app.services import assistente_termovision as tv
 from app.services import assistente_campo as campo
 from app.services import assistente_mapa as mapa
 from app.services import assistente_automacoes as auto_bot
+from app.services import assistente_caixa as caixa_bot
 from app.services import memoria
 
 log = logging.getLogger("gs.assistente")
@@ -453,7 +454,8 @@ FERRAMENTAS = {**ger.FERRAMENTAS, "manutencao": (manutencao, _MANUTENCAO),
                "avaliar_lugar": (local.avaliar_lugar, local.FERRAMENTA_AVALIAR),
                "lugares_da_equipe": (local.lugares_da_equipe, local.FERRAMENTA_LISTA_LUGARES),
                **helper.FERRAMENTAS, **cad.FERRAMENTAS,
-               **par.FERRAMENTAS, **mg.FERRAMENTAS, **campo.FERRAMENTAS, **tv.FERRAMENTAS, **auto_bot.FERRAMENTAS}
+               **par.FERRAMENTAS, **mg.FERRAMENTAS, **campo.FERRAMENTAS, **tv.FERRAMENTAS, **auto_bot.FERRAMENTAS,
+               **caixa_bot.FERRAMENTAS}
 
 
 #: Mensagem mais velha que isto não é respondida (fica no log como `atrasada`).
@@ -996,6 +998,7 @@ def permitidas(user) -> list[str]:
         nomes += list(cad.FERRAMENTAS)
     if ativo:                                                # automações e memória: de quem usa o bot (a parte de
         nomes += list(auto_bot.FERRAMENTAS)                  # cada gatilho é conferida na ferramenta)
+        nomes += list(caixa_bot.FERRAMENTAS)                 # a caixa pessoal DELA (01/12/2026)
     return nomes
 
 
@@ -2221,7 +2224,8 @@ async def _atender(evento: dict) -> None:
         # acesso o SmartLogger de Pereiras?" e "Qual o código do portão?" deixavam a senha em claro); os blocos do
         # sistema ficam. A mensagem da pessoa, se trata de acesso, passa pela máscara do assunto (avaliação 27).
         assunto = (ctx is not None and ctx.credencial) or _e_de_credencial(seguro) or _e_de_credencial(livre)
-        omitir = bool(livre) and (assunto or (ctx is not None and "manutencao" in ctx.ferramentas))
+        # A caixa pessoal (01/12/2026) também: o que a IA repassa de lá é só da pessoa.
+        omitir = bool(livre) and (assunto or (ctx is not None and bool({"manutencao", "minha_caixa"} & set(ctx.ferramentas))))
         resposta_log = RESPOSTA_OMITIDA + resposta[len(livre):] if omitir else resposta
         _gravar_conversa(conv, historico, revelados, digitados)
         conv.gs_user_id = user.id
