@@ -41,14 +41,24 @@ export function AbrirProduto() {
   if (lista.length === 0) return null
 
   async function abrir(produto: string, entrada: string) {
+    // A aba abre NO clique, como no `abrirPdf`: aberta só depois da resposta do GS, o bloqueador de
+    // pop-up do navegador pode barrá-la e o clique "não faz nada" (02/12/2026: dois cliques no
+    // helper geraram o passe e nenhuma aba).
+    const aba = window.open('', '_blank')
     setAbrindo(produto)
     setErro(null)
     try {
       const { data } = await api.post<{ url: string }>(`/api/sessao/${encodeURIComponent(produto)}`, { volta: entrada })
-      // `noopener` corta o acesso da página nova à que a abriu (`window.opener`), que é a
-      // higiene padrão de qualquer link para fora.
-      window.open(data.url, '_blank', 'noopener,noreferrer')
+      if (aba) {
+        // o efeito do `noopener`: a página nova não alcança a que a abriu (`window.opener`), que
+        // é a higiene padrão de qualquer link para fora. Antes de navegar: depois, é de outra origem.
+        aba.opener = null
+        aba.location.replace(data.url)
+      } else {
+        window.open(data.url, '_blank', 'noopener,noreferrer')
+      }
     } catch (e) {
+      aba?.close()
       setErro(mensagemDeErro(e))
     } finally {
       setAbrindo(null)
@@ -76,7 +86,7 @@ export function AbrirProduto() {
       ))}
       {/* A falha fica ao lado do botão, e não numa página de erro: o portal não quebrou —
           o que não deu foi abrir o outro sistema. */}
-      {erro ? <span className="hidden max-w-[16rem] truncate text-xs text-parado lg:inline">{erro}</span> : null}
+      {erro ? <span className="hidden max-w-[16rem] break-words text-xs text-parado lg:inline">{erro}</span> : null}
     </div>
   )
 }

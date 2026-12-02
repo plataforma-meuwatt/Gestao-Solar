@@ -1182,7 +1182,7 @@ meuWatt (`usuario.entra_no_meuwatt`); sem o `bot_helper`, `POST /api/sessao/help
 (`login_externo.assinar(usuario, Produto.MEUWATT, …)`), que vai no fragmento (`#assercao=`). É a ÚNICA volta em `http`
 (`login_externo.SO_HTTP`): o helper (`HELPER_WEB_URL`, padrão `http://helper.gestao.solar`; `dev-helper.gestao.solar`
 também é aceito) só existe pela VPN e ainda não tem certificado; o fragmento não sai do navegador. Do lado de lá, é o
-helper 2.52.1 que entra com esse passe sem pedir a senha (commit `b142c30` deste repositório). Não "corrija" para https. A entrada ÚNICA, para qualquer conta ("no final é tudo o mesmo login",
+helper 2.52.1 que entra com esse passe sem pedir a senha (commit `b142c30` deste repositório); desde a 2.56.2 a aba nova não mostra a tela de login enquanto troca o passe, só "Entrando pelo Gestão Solar…" (a recusa reabre o login com o motivo). Os botões dos sistemas, no portal e no oem, abrem a aba NO clique e só depois a mandam ao endereço com o passe (o Renan, 02/12/2026: "preciso clicar umas 10x em helper"; aberta depois da resposta, o bloqueador de pop-up pode barrá-la). Não "corrija" para https. A entrada ÚNICA, para qualquer conta ("no final é tudo o mesmo login",
 o dono): `gestao.solar/entrar/<produto>` (portal) segue direto com a sessão de dono de usina e, sem sessão, pede o apelido
 e a senha do GS de qualquer conta (`POST /api/sessao/<produto>/com-senha`, a volta conferida antes da senha); é o botão
 do TermoVision. **O GS é o autenticador** (o dono, 12/11/2026: "não quero fazer login, já estou autenticado via Gestão"):

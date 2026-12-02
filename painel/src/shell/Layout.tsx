@@ -771,9 +771,19 @@ function AbrirProdutos() {
   if (!data?.length) return null
   const abrir = (produto: string, url: string) => {
     setErro('')
+    // a aba abre NO clique (como o `abrirPdf` do portal): aberta só depois da resposta do GS, o bloqueador de pop-up
+    // pode barrá-la e o clique "não faz nada" (02/12/2026, os cliques no helper)
+    const aba = window.open('', '_blank')
     entrarNoProduto(produto, url)
-      .then((r) => window.open(r.url, '_blank', 'noopener,noreferrer'))
-      .catch((e) => setErro(mensagemDeErro(e)))
+      .then((r) => {
+        if (!aba) return void window.open(r.url, '_blank', 'noopener,noreferrer')
+        aba.opener = null                                  // o `noopener`, antes de navegar para a outra origem
+        aba.location.replace(r.url)
+      })
+      .catch((e) => {
+        aba?.close()
+        setErro(mensagemDeErro(e))
+      })
   }
   return (
     <div className="mb-1.5 grid gap-1.5">
