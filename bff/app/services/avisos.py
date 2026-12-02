@@ -597,7 +597,9 @@ async def diagnosticos_por_usuario(db: Session) -> list[AvisoDeDiagnostico]:
             await diagnostico.com_helper(cliente_helper(db, db.get(User, dono)), link.mw_plant_slug, novos)
         except Exception:  # noqa: BLE001 (sem o helper o aviso sai com o que o meuWatt disse)
             pass
-        saida += [AvisoDeDiagnostico(p, link, a) for a in novos for p in quem if (p.id, a.chave) not in ja]
+        # TRAVA: "parado" contradito por leitura fresca (relé gerando, helper em Grid-On) nunca sai (02/12/2026).
+        saida += [AvisoDeDiagnostico(p, link, a) for a in novos if not a.contradito for p in quem
+                  if (p.id, a.chave) not in ja]
     return saida
 
 

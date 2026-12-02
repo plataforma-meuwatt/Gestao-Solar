@@ -599,7 +599,9 @@ async def diagnostico_usina(ctx: Contexto, a: dict) -> dict:
                      + "'Helper agora' é a leitura ao vivo do "
                      "equipamento. `ja_sabido` = alguém "
                      "marcou «já sei» na tela Leituras do meuWatt: diga que é conhecido, com a observação, e que o aviso "
-                     "não sai; não trate como novidade.")
+                     "não sai; não trate como novidade. `contradito_agora` = uma leitura FRESCA diz que o skid GERA agora "
+                     "(relé medindo, helper em Grid-On): NÃO diga que está parado nem desarmado e não mande ninguém à "
+                     "usina; diga o que o detector marcou e a leitura que contradiz.")
             + (" A tela Leituras do meuWatt NÃO respondeu agora: relé mudo e fase zerada saíram da regra de reserva, "
                "sem o «já sei» de lá (diga isso se falar deles)." if info.get("leituras") == "reserva" else "")}
 

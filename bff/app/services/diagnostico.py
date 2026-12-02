@@ -89,6 +89,10 @@ class Achado:
     conhecido: str | None = None
     #: O que separa dois achados do mesmo código no mesmo skid (a fase zerada: a A e, depois, a B avisam cada uma).
     parte: str = ""
+    #: TRAVA (o dono, 02/12/2026, Porto Ferreira: "skid desarmado, inversores sem gerar" com o relé do Skid 2 medindo
+    #: 816 kW e o helper lendo os quatro inversores em Grid-On; "quase desloquei uma equipe"): a prova FRESCA de que o
+    #: skid gera agora. Achado aberto contradito NUNCA é avisado; o bot diz a contradição.
+    contradito: str | None = None
 
     @property
     def chave(self) -> str:
@@ -123,7 +127,8 @@ class Achado:
                 "desde": hora_brt(self.desde.isoformat()) if self.desde else None,
                 "voltou": hora_brt(self.resolvido_em.isoformat()) if self.resolvido_em else None,
                 "causa": self.causa, "evidencias": self.evidencias, "fazer": self.fazer,
-                "religar_de_longe": self.religar_remoto, "ja_sabido": self.conhecido}
+                "religar_de_longe": self.religar_remoto, "ja_sabido": self.conhecido,
+                "contradito_agora": self.contradito}
 
 
 def _quando(iso: Any) -> datetime | None:
@@ -180,6 +185,29 @@ GERANDO_KW = 50
 
 #: O snapshot do relé passou disto: o valor dele não é "de agora" (o STALE_SNAPSHOT_THRESHOLD do meuWatt).
 RESERVA_FRESCO = timedelta(minutes=10)
+#: A leitura da tela Leituras mais velha que isto não prova que o skid gera AGORA.
+FRESCO = timedelta(minutes=20)
+#: Os achados que dizem "parou / desarmado / sem gerar": só saem se nada fresco disser que o skid gera.
+_DIZEM_PARADO = ("RELE_SEM_COMUNICACAO", "FASE_ZERO_MEDICAO")
+
+
+def _kw(r: dict, agora: datetime) -> float | None:
+    """O que o relé mede passando AGORA, em kW: o total ou, sem ele, a soma das três fases (Porto Ferreira 02/12: o total
+    veio nulo e as fases com 272 kW cada). Só leitura válida e fresca; `None` = não se sabe."""
+    lido = {x.get("key"): x for x in r.get("readings") or []}
+
+    def val(k):
+        x = lido.get(k) or {}
+        v, t = x.get("value"), _quando(x.get("last_valid_at"))
+        if not isinstance(v, (int, float)) or x.get("status") not in (None, "ok", "zeroed"):
+            return None
+        return v if t is None or agora - t <= FRESCO else None
+
+    total = val("total_active_power")
+    if total is not None:
+        return total
+    fases = [val(f"active_power_{f}") for f in "abc"]
+    return sum(fases) if all(v is not None for v in fases) else None
 
 
 def _unidade(p: dict) -> tuple | None:
@@ -464,9 +492,8 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
     for r, hist in zip(protecao, historicos):
         skid = r.get("transformer_name") or r.get("name")
         lido = {x.get("key"): x for x in r.get("readings") or []}
-        pot = (lido.get("total_active_power") or {}).get("value")
-        fluxo = (lido.get("total_active_power") or {}).get("status") == "ok" and isinstance(pot, (int, float)) \
-            and pot > FLUXO_KW                             # o relé mede energia passando: o disjuntor está fechado
+        pot = _kw(r, agora)
+        fluxo = pot is not None and pot > FLUXO_KW        # o relé mede energia passando: o disjuntor está fechado
         for e in _ativos(hist):
             if e["item"] is None or skid in ja or fluxo or agora - e["quando"] > timedelta(days=2):
                 continue
@@ -507,8 +534,15 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                                   [f"Tensões {' / '.join(_n(x) + ' V' if isinstance(x, (int, float)) else '—' for x in v)}"
                                    f" com o skid gerando {_n(pot)} kW."],
                                   list(i.fazer), conhecido=_sabido(fase, pode), parte=f.upper()))
+    # ── TRAVA: o que diz "parado" com o relé do skid medindo geração agora não é aviso ─────────────────────────────
+    gera: dict[str, float] = {}
+    for r in protecao:
+        if r.get("transformer_name") and (kw := _kw(r, agora)) is not None and kw > GERANDO_KW:
+            gera[r["transformer_name"]] = max(kw, gera.get(r["transformer_name"], 0))
     for a in achados:
         a.slug = usina["slug"]
+        if a.resolvido_em is None and a.codigo not in _DIZEM_PARADO and (vivos := [s for s in a.skids if s in gera]):
+            a.contradito = "; ".join(f"o relé do {s} mede {_n(gera[s])} kW agora" for s in vivos)
     return sorted(achados, key=lambda a: (_ORDEM.get(a.gravidade, 9), a.resolvido_em is not None))
 
 
@@ -575,3 +609,7 @@ async def com_helper(helper, slug: str, achados: list[Achado]) -> None:
                              f"Helper agora: o {d.get('name')} também não responde ({_erro(x)})." for d, x in lidos]
         else:
             a.evidencias += _inversores(lidos)
+            rodando = [d.get("tag") or d.get("name") for d, x in lidos
+                       if x.get("ok") and any(p in str(x.get("estado") or "").lower() for p in ("running", "grid-on"))]
+            if a.resolvido_em is None and lidos and len(rodando) == len(lidos):
+                a.contradito = "; ".join(filter(None, [a.contradito, f"o helper lê {', '.join(rodando)} gerando agora"]))

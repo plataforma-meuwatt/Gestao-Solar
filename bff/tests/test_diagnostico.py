@@ -173,6 +173,8 @@ async def test_helper_le_o_rele_mudo_e_os_inversores():
     assert rele.evidencias == ["Helper agora: o Relé Skid 2 também não responde (o equipamento (slave 3) não "
                                "respondeu)."]
     assert parou.evidencias[0].startswith("Helper agora: Inv 21: Grid-On (running), partiu às")
+    assert parou.contradito == "o helper lê Inv 21 gerando agora"   # trava: aberto e o helper lê gerando
+    assert rele.contradito is None
 
 
 async def test_rele_mudo_e_fase_zerada_vem_do_meuwatt_e_o_x_cala():
@@ -410,3 +412,44 @@ def test_o_titulo_diz_quem_parou():
     assert diagnostico._titulo_sem_trip(dois, ["SKID-04"], [], False) == "skid inteiro parado"
     assert diagnostico._titulo_sem_trip(dois, ["SKID-03", "SKID-04"], [], True) == "skids inteiros não ligaram"
     assert diagnostico._titulo_sem_trip(dois, [], [], False) == "Inv 41 e Inv 42 parados"           # sem a frota do skid
+
+
+async def test_trava_parado_com_o_skid_gerando_nao_sai():
+    """Porto Ferreira, 02/12/2026 11:23 BRT: o aviso "SKID-02: skid desarmado, inversores sem gerar" (trip 51-2 das
+    09:54 + o detector com Inv 21–24 "parados desde 11:17") saiu com o relé do Skid 2 medindo 272 kW por fase (o total
+    veio nulo) e o helper lendo os quatro em Grid-On. O dono: "quase desloquei uma equipe"; "quero trava suprema"."""
+    agora = datetime(2026, 12, 2, 14, 22, tzinfo=UTC)
+
+    def rele(fase_kw, ultima="2026-12-02T14:20:00Z"):
+        lido = _lido("Relé SKID-02", "SKID-02", 2)
+        lido["readings"] = [x for x in lido["readings"] if x["key"] != "total_active_power"]
+        lido["readings"].append({"key": "total_active_power", "status": "ok", "value": None, "mark": None})
+        lido["readings"] += [{"key": f"active_power_{f}", "status": "ok", "value": fase_kw, "last_valid_at": ultima,
+                              "mark": None} for f in "abc"]
+        return lido
+
+    class PF(_MW):
+        def __init__(self, fase_kw, ultima="2026-12-02T14:20:00Z"):
+            self.r = rele(fase_kw, ultima)
+
+        async def leituras(self, slug):
+            return {"read_evidence": "ok", "relays": [self.r]}
+
+        async def eventos_de_trip(self, slug, r, n):
+            return {"events": [{"timestamp": "2026-12-02T12:54:00Z", "trip_code": "51-2", "event": "TRIPPED"}]}
+
+    paradas = [{**_parada("SKID-02", f"Inv 2{i}"), "stopped_at": "2026-12-02T14:17:00Z", "resolved_at": None,
+                "cause": "zero_active_power"} for i in range(1, 5)]
+    usina = {"slug": "porto-ferreira", "nome": "Porto Ferreira"}
+
+    gerando = await diagnostico.diagnosticar(PF(272.0), usina, paradas, agora=agora)
+    assert gerando and all(a.contradito for a in gerando)
+    assert "SKID-02 mede 816 kW" in gerando[0].contradito and gerando[0].para_ia()["contradito_agora"]
+
+    # O relé lendo zero agora: o aviso sai (a trava não cala parada de verdade).
+    parado = await diagnostico.diagnosticar(PF(0.0), usina, paradas, agora=agora)
+    assert parado and not any(a.contradito for a in parado)
+
+    # A leitura de 40 min atrás não prova nada sobre agora: não contradiz.
+    velho = await diagnostico.diagnosticar(PF(272.0, "2026-12-02T13:40:00Z"), usina, paradas, agora=agora)
+    assert velho and not any(a.contradito for a in velho)
