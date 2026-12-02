@@ -225,6 +225,13 @@ class MeuPlanoClient:
         return (await self._req("POST", "/api/v1/meuacesso/auth/external/provision",
                                 json={"user_id": int(user_id), "assertion": assercao})).json()
 
+    async def criar_pela_identidade(self, assercao: str, organizacao: int, dados: dict[str, Any]) -> dict[str, Any]:
+        """A conta daqui NASCE da conta do Gestão Solar (a da asserção), sem e-mail, já ligada a ela: na organização,
+        com o papel e o vínculo do corpo (meuPlano 31e99e66; o Renan, 02/12/2026: "as contas vêm do GS e não quero que
+        seja obrigado email"). Repetir com a mesma conta do GS devolve a mesma daqui (`criado` falso)."""
+        return (await self._req("POST", "/api/v1/meuacesso/auth/external/provision",
+                                json={"assertion": assercao, "owner_id": int(organizacao), **dados})).json()
+
     async def entrar_pelo_gs(self, assercao: str) -> str:
         c = sessao(self.base_url, self._timeout, follow_redirects=True)
         r = await c.post(f"{self.base_url}/api/v1/meuacesso/auth/external/gestao-solar", json={"assertion": assercao})

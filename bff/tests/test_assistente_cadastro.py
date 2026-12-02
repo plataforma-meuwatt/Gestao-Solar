@@ -90,7 +90,7 @@ class _MeuPlano:
     def __init__(self):
         self.contas = [{"id": 587, "email": "marcos@splendoroem.com.br", "name": "Marcos Vinicus", "phone": None,
                         "role": "cliente", "owner_ids": [8], "active": True}]
-        self.gravou, self.recusa_vinculo = [], None
+        self.gravou, self.recusa_vinculo, self.usuario_em_uso = [], None, False
 
     async def usuarios_admin(self):
         return self.contas
@@ -106,6 +106,12 @@ class _MeuPlano:
     async def provisionar_identidade(self, uid, assercao):
         self.gravou.append(("provisionar", uid, assercao))
         return {}
+
+    async def criar_pela_identidade(self, assercao, org, dados):
+        if self.usuario_em_uso and "username" in dados:
+            raise _erro(409, "Nome de usuário já em uso")
+        self.gravou.append(("nascer", assercao, org, dados))
+        return {"user_id": 1501, "email": None, "criado": True}
 
     async def vinculo_na_organizacao(self, org, uid, dados):
         if self.recusa_vinculo:
@@ -487,3 +493,36 @@ async def test_o_gerente_ve_o_login_e_redefine_a_senha_de_entrar_com_o_sim(db, c
     # (só letras e sem a palavra "senha": a máscara pelo formato não a pega, só a do VALOR)
     assert "Trocar a senha de entrar no GS de Michel (entra como «michel»)" in registros   # o log legível
     assert "ufvtieteazul" not in registros and not any("ufvtieteazul" in str(g) for g in cenario.bot.guardados)
+
+
+async def test_sem_e_mail_a_conta_do_meuplano_nasce_do_login_do_gs(db, cenario):
+    """02/12/2026, o Renan: "as contas vêm do GS e não quero que seja obrigado email" (o Denner, terceiro da obra de
+    Pântano Grande, não tem e-mail). Com conta no GS, a do meuPlano nasce do login dele (meuPlano 31e99e66), já ligada:
+    sem e-mail, sem senha de lá, sem o passo de ligar."""
+    r = await cad.cadastrar_pessoa(cenario.ctx, {"nome": "Denner", "telefone": "55 51 9831-3961", "gs_perfil": "tecnico",
+                                                 "mp_papel": "prestador", "bot": ["meuplano"]})
+    assert r["proposta_pendente"] == "Cadastrar Denner"
+    assert ("meuPlano: conta nova pelo login do GS (sem e-mail) como prestador de serviço (terceiro) da sua empresa: "
+            "assume e executa tarefas das OS") in h.PENDENTES[cenario.gerente.id].detalhes
+    desfecho = await _sim(cenario)
+    denner = db.query(User).filter_by(apelido="denner").one()
+    assert (denner.telefone, denner.email) == ("+5551998313961", None)
+    assert cenario.mp.gravou == [
+        ("nascer", f"assercao:{denner.id}:meuplano", 3, {"name": "Denner", "role": "leitura", "phone": "(51) 9 9831-3961",
+                                                         "username": "denner", "member_role": "terceiro"}),
+        ("vinculo", 3, 1501, {"member_role": "terceiro", "tipo_vinculo": "PJ"})]      # sem "provisionar": já nasce ligada
+    assert ("denner", "meuplano", "mp_pat_SEGREDO", "renan.marquezini") in cenario.ligados
+    assert "conta nova #1501 pelo login do GS (sem e-mail)" in desfecho and cad.SENHA_DO_MP not in desfecho, desfecho
+
+
+async def test_o_login_do_gs_ja_em_uso_no_meuplano_nasce_sem_ele(db, cenario):
+    cenario.mp.usuario_em_uso = True
+    await cad.cadastrar_pessoa(cenario.ctx, {"nome": "Ana Lima", "gs_perfil": "tecnico", "mp_papel": "tecnico_campo"})
+    await _sim(cenario)
+    [(_, _, org, dados)] = [g for g in cenario.mp.gravou if g[0] == "nascer"]
+    assert org == 3 and "username" not in dados and dados["role"] == "tecnico_campo"
+
+
+async def test_sem_conta_no_gs_o_meuplano_ainda_pede_o_e_mail(db, cenario):
+    r = await cad.cadastrar_pessoa(cenario.ctx, {"nome": "Thiago", "mp_papel": "prestador"})
+    assert r["erro"].startswith("Para criar a conta no meuPlano falta o e-mail")

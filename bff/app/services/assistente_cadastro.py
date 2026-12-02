@@ -221,8 +221,9 @@ async def procurar_pessoa(ctx, a: dict) -> dict:
                                         _no_meuplano(mp, empresa, nome, email, telefone))
     return {"gestao_solar": gs, "meuwatt": no_mw, "meuplano": no_mp,
             "instrucao": ("Diga à pessoa, sistema por sistema, o que já existe (com o id) e pergunte o que falta antes "
-                          "de chamar cadastrar_pessoa: aproveitar qual conta ou criar, o perfil em cada sistema, o e-mail "
-                          "e o celular. Não escolha por ela. Conta 'fora da sua empresa' no GS não se aproveita.")}
+                          "de chamar cadastrar_pessoa: aproveitar qual conta ou criar, o perfil em cada sistema e o "
+                          "celular; o e-mail só se for criar conta no meuWatt, ou no meuPlano sem conta no GS. Não "
+                          "escolha por ela. Conta 'fora da sua empresa' no GS não se aproveita.")}
 
 
 # --------------------------------------------------------------------------- cadastrar
@@ -235,7 +236,8 @@ CADASTRAR = {"type": "function", "function": {
                     "meuPlano (sem gs_perfil) a pessoa não ganha conta no GS, token nem bot."),
     "parameters": {"type": "object", "required": ["nome"], "properties": {
         "nome": {"type": "string"},
-        "email": {"type": "string", "description": "obrigatório para criar conta no meuWatt ou no meuPlano"},
+        "email": {"type": "string", "description": ("obrigatório para criar conta no meuWatt; no meuPlano, só sem "
+                                                    "gs_perfil (com conta no GS, a de lá nasce do login do GS)")},
         "telefone": {"type": "string", "description": "celular (é por ele que o bot reconhece a pessoa)"},
         "apelido": {"type": "string", "description": "login no GS; sem ele, sai do nome"},
         "gs_perfil": {"type": "string", "enum": list(PERFIS_GS),
@@ -329,12 +331,14 @@ async def cadastrar_pessoa(ctx, a: dict) -> dict:
             return {"erro": f"Papel do meuPlano inválido: use {', '.join(PAPEIS_MP)}."}
         if mp is None:
             return {"erro": "Você não tem o seu token do meuPlano no GS: sem ele o bot não mexe no meuPlano."}
-        if not a.get("mp_conta") and not email:
-            return {"erro": "Para criar a conta no meuPlano falta o e-mail."}
+        if not a.get("mp_conta") and not email and perfil is None:
+            # sem conta no GS a pessoa entraria lá com e-mail e senha; com ela, a conta nasce do login do GS
+            return {"erro": "Para criar a conta no meuPlano falta o e-mail (ou o perfil no GS, que dispensa o e-mail)."}
         if not empresa.mp_tenant_id:
             return {"erro": "Sua empresa não está ligada à organização dela no meuPlano (oem-gs → Vínculos)."}
         p["mp"] = {"papel": papel, "conta": a.get("mp_conta"), "organizacao": empresa.mp_tenant_id}
-        qual = f"aproveitar a conta #{a['mp_conta']}" if a.get("mp_conta") else f"conta nova ({email})"
+        qual = (f"aproveitar a conta #{a['mp_conta']}" if a.get("mp_conta") else f"conta nova ({email})" if email
+                else "conta nova pelo login do GS (sem e-mail)")
         extra = " da sua empresa: assume e executa tarefas das OS" if papel == "prestador" else ""
         p["linhas"].append(f"meuPlano: {qual} como {PAPEIS_MP[papel]}{extra}{celular if perfil is None else ''}")
     if perfil is not None and ("mw" in p or "mp" in p):
@@ -353,9 +357,10 @@ async def cadastrar_pessoa(ctx, a: dict) -> dict:
 
 
 def _senhas(p: dict) -> list[str]:
-    """Como a pessoa entra: a senha não sai por aqui, nem a do GS nem a do meuPlano."""
+    """Como a pessoa entra: a senha não sai por aqui, nem a do GS nem a do meuPlano (a conta que nasce do login do GS
+    entra lá pelo "Entrar com o Gestão Solar", sem senha de lá)."""
     return ([SENHA_DO_GS] if p["perfil"] and not p["gs_conta"] else []) \
-        + ([SENHA_DO_MP] if "mp" in p and not p["mp"]["conta"] else [])
+        + ([SENHA_DO_MP] if "mp" in p and not p["mp"]["conta"] and p["email"] else [])
 
 
 # --------------------------------------------------------------------------- executar (depois do Sim)
@@ -450,6 +455,7 @@ async def _meuplano(db, quem, conta, mp_: dict, p: dict) -> str:
     from app.services import login_externo
     _, mp = _clientes(db, quem)
     prestador = mp_["papel"] == "prestador"
+    ligada = False
     if mp_["conta"]:
         alvo = mp_["conta"]
         atual = next((u for u in await mp.usuarios_admin() if u.get("id") == alvo), None)
@@ -462,6 +468,12 @@ async def _meuplano(db, quem, conta, mp_: dict, p: dict) -> str:
             mudar["phone"] = exibir(p["telefone"])
         await mp.atualizar_usuario_admin(alvo, mudar)
         feito = f"conta #{alvo} como {PAPEIS_MP[mp_['papel']]}"
+    elif not p["email"]:
+        # sem e-mail: a conta nasce do login do GS e já sai ligada a ele (só quem tem conta no GS chega aqui)
+        alvo, criada = await _nascer_do_gs(db, mp, conta, mp_, p, prestador)
+        ligada = True
+        feito = (f"conta nova #{alvo} pelo login do GS (sem e-mail) como {PAPEIS_MP[mp_['papel']]}" if criada
+                 else f"conta #{alvo} (já ligada a este login do GS)")
     else:
         novo = await mp.criar_usuario_admin({"email": p["email"], "name": p["nome"],
                                              "role": "leitura" if prestador else mp_["papel"],
@@ -477,11 +489,29 @@ async def _meuplano(db, quem, conta, mp_: dict, p: dict) -> str:
     if conta is None:                                        # só meuPlano: sem conta no GS não há token a ligar
         return f"✅ meuPlano: {feito}"
     from app.services import acessos
-    await mp.provisionar_identidade(alvo, login_externo.assinar(conta, Produto.MEUPLANO, db=db))
+    if not ligada:
+        await mp.provisionar_identidade(alvo, login_externo.assinar(conta, Produto.MEUPLANO, db=db))
     sessao = await mp.entrar_pelo_gs(login_externo.assinar(conta, Produto.MEUPLANO, db=db))
     acessos.registrar(db, None, acao="passe", sistema="meuplano", user=conta, por=quem,
                       motivo="cadastro pelo bot: ligar a conta")
     return f"✅ meuPlano: {feito}, {await _ligar_token(db, quem, conta, Produto.MEUPLANO, mp, sessao)}"
+
+
+async def _nascer_do_gs(db, mp, conta, mp_: dict, p: dict, prestador: bool) -> tuple[int, bool]:
+    """A conta do meuPlano que nasce do login do GS: o login vira o usuário de lá (o que a tela mostra no lugar do
+    e-mail); já em uso lá, nasce sem ele. Cada tentativa leva um passe novo (o passe vale uma vez)."""
+    from app.services import login_externo
+    dados = {"name": p["nome"], "role": "leitura" if prestador else mp_["papel"],
+             "phone": exibir(p["telefone"]) if p["telefone"] else None, "username": conta.apelido,
+             **({"member_role": PRESTADOR["member_role"]} if prestador else {})}
+    try:
+        r = await mp.criar_pela_identidade(login_externo.assinar(conta, Produto.MEUPLANO, db=db), mp_["organizacao"], dados)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 409 or "usu" not in e.response.text.lower():
+            raise
+        r = await mp.criar_pela_identidade(login_externo.assinar(conta, Produto.MEUPLANO, db=db), mp_["organizacao"],
+                                           {k: v for k, v in dados.items() if k != "username"})
+    return int(r["user_id"]), bool(r.get("criado"))
 
 
 async def _meuwatt(db, quem, conta, mw_: dict, p: dict) -> str:
