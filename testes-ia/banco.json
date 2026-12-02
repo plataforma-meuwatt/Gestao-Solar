@@ -3642,5 +3642,130 @@
       "manutencao"
     ],
     "origem": "WhatsApp do Renan, 01/12/2026 (retirada de instrumentos)"
+  },
+  {
+    "frase": "me mostre os grafico de geração dos inversores do skid 1 de pirapozinho e neste mesmo grafico, coloque a temperatura do transformador, temperatura da bobina 1 2 e 3",
+    "espera": [
+      "grafico_de_series"
+    ],
+    "origem": "log #797"
+  },
+  {
+    "frase": "atualizar km da hilux para ••••",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #697"
+  },
+  {
+    "frase": "Adicione o número de telefone 19 •••• ao cadastro da SA Flex",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #778"
+  },
+  {
+    "frase": "qual o custo de combustivel da hilux nos os ultimos 30 dias",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #796"
+  },
+  {
+    "frase": "qual o e-mail e senha do isolarcloud de pereiras",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #798"
+  },
+  {
+    "frase": "qual o endereço do logger na VPN de pereiras",
+    "espera": [
+      "manutencao",
+      "usina_helper"
+    ],
+    "origem": "log #799"
+  },
+  {
+    "frase": "Qual a geração do dia de hoje na usina de Ibitinga?",
+    "espera": [
+      "geracao"
+    ],
+    "origem": "log #800"
+  },
+  {
+    "frase": "tem algo parado em porto ferreira?",
+    "espera": [
+      "paradas",
+      "reles"
+    ],
+    "origem": "log #803"
+  },
+  {
+    "frase": "Informe as tensões dos relés da UFV Porto Ferreira",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #812"
+  },
+  {
+    "frase": "me de a tensão do nobreak e a como ele esta de porto ferreira",
+    "espera": [
+      "usina_helper",
+      "usina_helper_catalogo"
+    ],
+    "origem": "log #815"
+  },
+  {
+    "frase": "os disjuntores MT de tiete estao armados ou desarmados?",
+    "espera": [
+      "reles",
+      "usina_helper"
+    ],
+    "origem": "log #822"
+  },
+  {
+    "frase": "crie um alerta e me atualiza de meia em meia hora ate meia noite esses valores",
+    "espera": [
+      "criar_automacao"
+    ],
+    "origem": "log #807"
+  },
+  {
+    "frase": "Quero abrir uma os para porto ferreira",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #824"
+  },
+  {
+    "frase": "Corretiva, •••• de tensão relé de proteção do skid, •••• e paulo, técnico michel, •••• urgente, •••• horas, tempo previsto serviço 3 horas.\nTarefa de investigação.\nInspeção visual.\n\nPrimeira tarefa será •••• padrão de segurança para ocasião de manutenção corretiva quando há suspeita de falha elétrica.\n\n1. Informar operador, cliente e monitoramento de segurança ou vigias no grupo de whatsapp sobre presença na usina para execução da tarefa e se será ••••.\n2. Informar por ligação o gerente responsável do início da atividade.\n3. Apenas executar a atividade se estiver em duas pessoas. O turno do dia não pode ter passado de 12 h e no dia anterior tem que ter tido descanso de pelo menos menos 12 h.\n4. Apenas trabalhar se não estiver chovendo ou trovejando.\n5. Vestir o EPI NR 10, •••• com lente de acrílico fumê, •••• e luva de borracha 15 kV com luva de vaqueta por cima.\n6. Garantir rota de fuga desempedida se o local for confinado ou cercado. A porta da subestação deve ficar aberta para fora e não deve haver veículos ou ferramentas no caminho.\n5. Localizar e posicionar no local de trabalho o tapete de borracha isolante. Chaves •••• só podem ser abertas com o EPI completo e com o disjuntor desligado!\n3. Com o detector de tensão na vara de manobra, testar se o alambrado e a acabine estão energisados.\n4. Após o desligamento, apenas •••• em partes vivas, após verificação com detecor de tensão da ausência de tensões perigosas e fixação do aterramento temporário, •••• de se certificar que o compartimento onde será •••• está realmente desenergizado por seccionamento e bloqueio, pois sempre há tensão nos cabos entrada de energia. Se o trabalho for no compartimento de entrada, então será •••• nos elos fusíveis (banana) ou chave •••• no poste de entrada, com abertura com vara de manobra, após desligamento da cabine.\n5. Sempre realizar procedimentos de LOTO lock out/ tag out, que consiste em realizar bloqueio por chave ou cadeado vermelho dos dispositivos de manobra. Acionar botão emergência, •••• o religamento remoto e identificar que está trabalhado naquele local. Se houver outras pessoas no local, então deve ser isolada a área com cone e fita zebrada.\n\nColoque as perguntas na tarefa em si\n\n1. Tem sinal de carbonização e presença de cheiro que indiquem uma falha grave? Verifique o fechamento traseiro dos cubículo, peça gravações de vídeo para o operador, se houver e for necessário, do horário do desligamento, para verificar os flapes superiores de exaustão de gases, ou verifique o teto da cabine com uso de uma escada.\n2. Com o auxílio de multímetro cat IV 1000 V devidamente calibrado, •••• a tensão que chega dos TCs de proteção até o disjuntor, •••• de afericao ou bornes do relé para validar que condiz com a tensão de projeto indicada no diagrama. Informar medição entre fases e fase neutro. De houver disjuntor nos tps, •••• o disjuntor antes da medição.\n3. Anotar medições de tensão do display do relé. Se não houver acesso ao supervisório, •••• para acessar o relé e coletar registros.\n3. Com câmera térmica, antes da desenergização, •••• dos bornes do relé e TPs se houver gradil. Informar condição do tempo e temperatura ambiente se houver estação solarimétrica ou com auxílio de um termo higrômetro ou termômetro posicionado na sombra longe de fonte de calor por ao menos 5 minutos. Informar se há carga na usina no momento da termografia. Fazer uma termografia dos circuitos auxiliares de comando.\n4. Realizar reaperto das conexões elétricas de todo circuito secundário do transformador de potencial, caso a leitura no display do relé de proteção esteja incorreta e a leitura com o multímetro indique normalidade. Se for o caro, •••• o relé com um cubículo de mesma potência para validar falha de medição do relé. O relé não deverá ser sacado a quente!\n5. Se a leitura dos tps estiver incorreta, será •••• e abertura dos compartimentos dos tps e barramentos, onde deverá ser realizada inspeção visual. Há indícios de arco elétrico ou derretimento de conexões?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #825"
+  },
+  {
+    "frase": "🎙️ Desligue o relé de proteção geral de Porto Ferreira, é o relé zero, disjuntor da entrada de energia, disjuntor média tensão.",
+    "espera": [
+      "usina_helper"
+    ],
+    "origem": "log #830"
+  },
+  {
+    "frase": "Porto ferreira ta ok?",
+    "espera": [
+      "geracao",
+      "reles",
+      "paradas"
+    ],
+    "origem": "log #793"
+  },
+  {
+    "frase": "Tem string em ibitinga parada?",
+    "espera": [
+      "leituras_usina"
+    ],
+    "origem": "log #794"
   }
 ]
