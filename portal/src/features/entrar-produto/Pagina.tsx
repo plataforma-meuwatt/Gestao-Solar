@@ -36,6 +36,8 @@ const NOME: Record<string, string> = {
   meuplano: 'meuPlano',
   meuguarda: 'meuGuarda',
   termovision: 'TermoVision',
+  // a ida silenciosa do helper (contrato do passe §2c, item 4): o passe dele é o do meuWatt (`api/v1/sessao.py`)
+  helper: 'helper',
 }
 const CHAVE = 'gs_entrada'
 

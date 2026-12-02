@@ -142,6 +142,26 @@ describe('entrar sozinho com a sessão do GS', () => {
     expect(document.getElementById('senha')).toBeNull()
   })
 
+  it('o helper também entra sozinho (contrato §2c, item 4): tenta o cookie, nunca "endereço não existe"', async () => {
+    leitura.get.mockResolvedValue({})
+    leitura.post.mockReturnValue(new Promise(() => {}))
+    render(
+      <MemoryRouter initialEntries={[`/entrar/helper?silencioso=1&volta=${encodeURIComponent('http://helper.gestao.solar/')}`]}>
+        <Routes>
+          <Route path="/entrar/:produto" element={<EntrarNoProduto />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await waitFor(() =>
+      expect(leitura.post).toHaveBeenCalledWith(
+        '/api/sessao/helper',
+        { volta: 'http://helper.gestao.solar/' },
+        expect.objectContaining({ withCredentials: true }),
+      ),
+    )
+    expect(screen.queryByText('Este endereço de entrada não existe.')).toBeNull()
+  })
+
   it('semSessao volta ao produto com a marca, sem o fragmento antigo', () => {
     const ir = vi.fn()
     semSessao('https://app.meuplano.solar/login#x', ir)
