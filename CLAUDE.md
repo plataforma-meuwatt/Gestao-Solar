@@ -8,9 +8,11 @@
 >
 > O que já aconteceu por chute, neste conjunto de projetos:
 >
-> * `api.meuplano.solar` — inventado. Não existe. O login do TermoVision morria
->   em `getaddrinfo failed` DEPOIS de a pessoa já ter autorizado no site. O
->   endereço real (`meuplano.up.railway.app`) estava escrito no repositório.
+> * `api.meuplano.solar` — na época (antes de 17/10/2026) era inventado: não existia, e o login do TermoVision morria
+>   em `getaddrinfo failed` DEPOIS de a pessoa já ter autorizado no site. O endereço real de então
+>   (`meuplano.up.railway.app`) estava escrito no repositório. Hoje é o contrário: com a saída do Railway (commit
+>   `1e695a9`, 17/10/2026), `api.meuplano.solar` é o padrão de `meuplano_api_url` em `bff/app/core/config.py`, e o
+>   endereço do Railway é o histórico. A lição é a mesma: confira no código, não na memória.
 > * O comando do RealityScan, escrito de memória: faltava um argumento
 >   obrigatório, e a falha só aparecia no fim, após horas de reconstrução.
 > * "0 erros de tipo" repetido a tarde inteira rodando um comando que não
@@ -25,9 +27,10 @@ Guia para qualquer assistente de IA que trabalhe neste repositório. Descreve o 
 **de fato no código**, não o que está planejado. Quando código e este arquivo divergirem, o
 código vence — e este arquivo deve ser atualizado.
 
-> ⚠️ **O projeto ainda não está em produção.** Não há usuários reais nem dados reais. Pode
-> fazer mudanças grandes (migração, reescrita de tela, dropar tabela) sem medo de quebrar
-> produção. Continue validando tecnicamente: `tsc --noEmit`, lint, a migration aplica.
+> ⚠️ **O projeto ESTÁ em produção** (Coolify da KingHost desde 22/10/2026, `api.gestao.solar`; ver
+> "Desde 22/10/2026 a produção é o COOLIFY"). Há usuários e dados reais: push na `main` publica sozinho e a
+> migration roda no banco de produção na subida da API. Mudança grande (dropar tabela, reescrever tela) pede o
+> mesmo cuidado de qualquer produção. Continue validando tecnicamente: `tsc --noEmit`, lint, a migration aplica.
 
 ---
 
@@ -94,16 +97,23 @@ Gestao Solar/            ← o repositório Git é aqui, na raiz
 ├── app/          APP   — Expo / React Native. O dono da usina, no celular
 ├── whatsapp/     BACK  — FastAPI. Gateway do WhatsApp: recebe da Meta e envia pela Meta.
 │                 O pacote Python chama-se `gateway`, NUNCA `app` (ver §6)
-│                 próprios. Chegou do repositório do meuPlano em 04/09/2026
+├── testes-ia/    banco de perguntas do bot contra a IA real (`testar.sh`, `rodar.py`, `banco.json`)
 ├── dev.ps1       sobe back + painel + portal (e, sob demanda, o aplicativo)
+├── COMO_CONTINUAR.md   retrato de 16/09/2026 (histórico; o código vence)
 └── docs/         ARQUITETURA · CONTRATO_API · TELAS · DECISAO_IDENTIDADE · PROMPT_DESIGNER
+                  entre sistemas: CONTRATO_SISTEMAS · CONTRATO_PASSE · CONTRATO_FICHAS (fichas dos
+                  dispositivos, fase 6) · USINA_NASCE_NO_GS (GS = cadastro mestre) · MULTIEMPRESA
+                  por assunto: BAIXAR_DADOS (exportação .xlsx: `api/v1/exportacao.py`, tela
+                  `/usinas/:id/energia/dados` do portal) · LIVRO_DO_BOT · PLANO_ASSISTENTE_GS ·
+                  PLANO_WHATSAPP_* · ROTEIRO_DE_TESTES · PENDENCIAS_GABRIEL
 ```
 
-**São aplicações independentes, não um monolito em pastas.** Cada uma tem seu deploy: no
-Railway são serviços separados, um por pasta (`Dockerfile` + `railway.json` dentro dela,
-Root Directory apontando para ela); o app vai para as lojas via EAS. A tabela de serviços —
-Root Directory, `railwayConfigFile` e variáveis de cada um — está no
-[`README.md`](README.md#deploy).
+**São aplicações independentes, não um monolito em pastas.** Cada uma tem seu deploy: desde
+22/10/2026 são apps separados no Coolify da KingHost, cada um construído do `Dockerfile` da sua
+pasta (a pasta `painel/` gera dois apps, um por `PORTAO`), e push na `main` publica sozinho; o app
+vai para as lojas via EAS. A tabela dos apps e endereços está em "Desde 22/10/2026 a produção é o
+COOLIFY da KingHost", mais abaixo; a tabela do Railway no [`README.md`](README.md#deploy) e os
+`railway.json` de cada pasta são históricos.
 
 O **Talk Solar** (o mensageiro da equipe) morou aqui entre 04 e 11/09/2026 e **voltou para o repositório do meuPlano**, que é de quem ele é: a ferramenta é do corpo técnico, aparece em Ferramentas → Talk Solar, e a integração inteira já vivia lá. Ver `meuPlano/talksolar/`.
 
@@ -138,14 +148,17 @@ o trabalho por encerrado.
   têm USUÁRIOS. Menu: **Empresas** (entrada; ao abrir uma, os usuários dela — gerentes,
   técnicos e donos —, as usinas e as últimas mensagens do bot), **Usuários** (o inverso:
   todo mundo, com a(s) empresa(s) de cada um, a equipe da plataforma marcada), **Usinas**
-  (inventário por empresa, só leitura), **Log do bot**, e em Sistema WhatsApp, Rotas e
+  (inventário por empresa, só leitura), **Log do bot**, **Registro de acessos**, e em Sistema WhatsApp, Rotas e
   Diagnóstico. ⛔ **O adm não tem token** (regra do dono): não há tela de conexão da
   plataforma nem de token de cliente aqui; da pessoa só se vê SE ela tem o token dela. O
   cliente nasce DENTRO da empresa (não existe mais "Novo cliente" solto, que criava órfão).
 - **oem-gs (gerente da O&M)** — vê um passo abaixo: só os usuários e as usinas da empresa
-  dele. Menu: Usinas, Usuários (cadastro puxado do meuPlano, token de cada pessoa, usinas,
-  senha), **Bot do WhatsApp** (por pessoa: celular, token dela e as partes meuWatt/meuPlano/
-  helper), Conexões (a conta DA EMPRESA nos produtos) e Vínculos.
+  dele. Menu: Usinas, **Proprietárias** (as donas das usinas), Usuários (cadastro puxado do
+  meuPlano, token de cada pessoa, usinas, senha), **Bot do WhatsApp** (por pessoa: celular,
+  token dela e as partes meuWatt/meuPlano/helper), **Meu WhatsApp** (o WhatsApp pessoal de
+  quem está logado), **Automações**, **Registro de acessos**, Conexões (a conta DA EMPRESA
+  nos produtos) e Vínculos. O técnico entra por esta mesma porta (`escopo=tecnico`) e o menu
+  dele é só Meu WhatsApp (`MENU_TECNICO` em `painel/src/shell/Layout.tsx`).
 
 **Um usuário em mais de uma empresa** (`gs_usuario_empresas`, como o `enterprise_employees`
 do meuWatt): a conta tem a empresa de ORIGEM (`gs_users.empresa_id`, quem cuida de senha,
@@ -176,7 +189,6 @@ O caminho normal é o `dev.ps1` da raiz, que sobe cada parte na própria janela:
 .\dev.ps1 -Instalar    # primeira vez: venv, dependências, migrations
 .\dev.ps1              # back + painel + portal
 .\dev.ps1 -App         # + aplicativo (Expo)
-.\dev.ps1 -Talk        # + servidor do Talk Solar
 ```
 
 **Cada porta é de um dono, e nenhuma se repete.** Porta ocupada não dá erro claro: o
@@ -189,11 +201,10 @@ no endereço certo.
 | **5180** | painel (gestor) | `painel/vite.config.ts` |
 | **5181** | portal (cliente) | `portal/vite.config.ts` |
 | **8081** | Metro, do Expo | padrão do Expo |
+| **8120** | gateway do WhatsApp (`whatsapp/`) — padrão do contêiner quando `PORT` não vem; o `dev.ps1` não o sobe | `whatsapp/Dockerfile` |
 
-O 8110 é escolha registrada aqui: deixa a faixa `810x` livre para o back e não colide com
-nenhuma das quatro acima. O Talk Solar veio do repositório do meuPlano documentado na
-**8100** — lá ela estava livre, aqui é a do back —, e o `README.md` de lá foi corrigido
-junto com esta tabela.
+A 8110 era do Talk Solar, que voltou para o repositório do meuPlano (11/09/2026); não é mais
+porta deste repositório.
 
 Em desenvolvimento os fronts chamam a API por **proxy do Vite**, não por CORS — a origem
 fica a mesma e o caminho exercitado é o mesmo de produção (`/api/painel/...` no painel,
@@ -211,10 +222,24 @@ $env:PYTHONPATH = "$PWD"
 
 # painel/ · portal/ · app/
 npm run dev  ·  npm start  ·  npm run check  ·  npx tsc --noEmit
+```
 
-⚠ **O Talk Solar tem `PYTHONPATH` próprio, e o do BFF o quebra.** Os dois têm um pacote
-chamado `app`: com o `PYTHONPATH` do BFF exportado, os testes de lá morrem em
-`ImportError: cannot import name 'webhooks' from 'app'` — que parece defeito do projeto e
+⚠ **No Windows, rode a suíte com `$env:PYTHONUTF8 = "1"`.** Três testes leem o código e o `docs/LIVRO_DO_BOT.md` com
+`read_text()` sem `encoding` (`test_assistente_whatsapp.py`, `test_diagnostico.py`); sem a variável o Python usa cp1252
+e eles falham por causa dos acentos, o que parece defeito do branch e não é. A suíte inteira leva uns 10 minutos: rode
+o arquivo de teste da mudança primeiro e a suíte toda antes do push.
+
+**O gateway (`whatsapp/`) não sobe pelo `dev.ps1`.** À mão, de dentro de `whatsapp/`:
+`python -m uvicorn gateway.main:app --port 8120` e `python -m pytest` (pacote `gateway`, não `app`; as variáveis vêm de
+`whatsapp/.env`, modelo em `.env.example`).
+
+**Scripts de operação do BFF** (`bff/scripts/`, rodados de dentro de `bff/`): `criar_gestor.py <apelido> "<Nome>"` cria
+a primeira conta de um ambiente novo (o painel não tem cadastro aberto; a senha é pedida no terminal ou vem de
+`GS_SENHA`); `smoke.py [email-do-dono]` confere as credenciais de serviço (e, com o e-mail, o escopo daquele
+proprietário) contra os sistemas de verdade; `conferir_exportacao.py` e `conferir_relatorio_mensal.py` conferem o
+"Baixar dados" e o relatório mensal contra o upstream real. Nenhum deles é teste automatizado: todos batem em API de
+verdade.
+
 O banco é o Postgres do Supabase, configurado em `bff/.env` (não versionado; modelo em
 `.env.example`). Duas armadilhas já resolvidas, que voltariam se alguém refizer a
 configuração do zero:
@@ -223,7 +248,6 @@ configuração do zero:
 - A porta é a **5432** (session pooler), não a 6543: o transaction pooler não mantém a
   sessão entre comandos e o Alembic precisa disso.
 
-O Talk Solar tem **banco próprio** (nove tabelas `ts_*`), com a sua `DATABASE_URL` em
 ---
 
 ## 4. Stack
@@ -279,7 +303,7 @@ agrupamento de `gs_pessoas` — ver [`docs/MULTIEMPRESA.md`](docs/MULTIEMPRESA.m
 Três consequências:
 
 - Validação e normalização em `bff/app/core/apelido.py`, num lugar só. O front sugere
-  (`sugerirApelido` em `painel/…/Novo.tsx`), o servidor decide.
+  (`sugerir` em `painel/src/features/empresas/Empresa.tsx`), o servidor decide.
 - `svc.criar` recusa e-mail repetido **entre clientes** — dois clientes com o mesmo e-mail
   são quase sempre o mesmo cadastrado duas vezes. Cliente e gestor podem dividi-lo.
 - A senha provisória é entregue com o apelido, nunca com o e-mail: mandar o e-mail junto
@@ -393,7 +417,9 @@ esquecido ao mexer em qualquer consulta é isto:
 - **`empresa_id` nulo é conta da PLATAFORMA, nunca "todas as empresas".** Quem decide o
   alcance é o perfil, e o nulo é lido num lugar só — o mesmo módulo.
 - **O prefixo diz de quem é a rota:** `/api/painel/*` é da plataforma, `/api/empresa/*` é
-  do gerente da O&M, `/api/v1/*` é do dono de usina. O token de um portão é recusado nos
+  do gerente da O&M, `/api/tecnico/*` é do técnico da O&M (sessão `escopo=tecnico`, guarda
+  `tecnico_atual`; entra pelo oem-gs; as rotas do "Meu WhatsApp" em `api/v1/tecnico.py` usam `pessoa_do_oem` e
+  aceitam também a sessão do gerente) e `/api/v1/*` é do dono de usina. O token de um portão é recusado nos
   outros, e a claim `escopo` é testada por PRESENÇA — portão novo nasce recusado.
 - **Nenhuma rota de `/api/empresa/*` aceita `empresa_id` de quem chama.** O recorte sai da
   sessão. Parâmetro de empresa numa rota de empresa é a definição de vazamento.
@@ -467,8 +493,10 @@ Os testes de `tests/test_escalada_e_isolamento.py` são um por achado.
   e prefixo são identidade de outra conta. O estado, sim: é o que a empresa precisa saber.
 - **Modal de concessão: UM só.** A tela de Clientes tinha uma segunda cópia que abria com
   tudo desmarcado e gravava a lista vazia — a gravação é substituição total, então o
-  primeiro "Salvar" revogava todas as usinas do cliente. Agora as duas telas usam
-  `UsinasDoUsuario`, que carrega o que a pessoa já recebe antes de desenhar.
+  primeiro "Salvar" revogava todas as usinas do cliente. Hoje a tela de Clientes da
+  empresa não existe mais (`/minha-empresa/clientes` redireciona para Usuários) e a concessão mora
+  só em `UsinasDoUsuario` (`painel/src/features/empresa/Usuarios.tsx`), que carrega o que a pessoa
+  já recebe antes de desenhar.
 - **Cliente criado pelo painel da plataforma nasce com a empresa que o atende.** Sem ela a
   conta é órfã: nenhum gerente a enxerga e as telas dela vêm vazias para sempre.
 
@@ -482,16 +510,28 @@ código desta pasta; nada vai ao WhatsApp nem ao Log do bot) tem de dar tudo cer
 feito dos casos REAIS do Log do bot; o terminal `testes` (Haiku, pasta `Gestao Solar/Testes`) colhe os novos todo
 dia (`--colher`) e roda o banco contra o que está no ar.
 
+**Fora da VM do Renan o `testar.sh` não roda** (ele entra na KingHost com `/root/.ssh/kinghost_ed25519`). Da máquina do
+Gabriel o banco vai pela **bancada** (`http://10.200.20.32:8092`, pela VPN, Basic auth do cofre):
+`POST /api/testes {ref, banco, frases}` roda o branch publicado, `GET /api/trabalhos` traz o resultado. Limites de
+27/11/2026 (fato operacional dessa data): o banco inteiro só **3 vezes por dia** e a rodada por frases leva até 20
+frases, então ataque os casos por frases e guarde o banco inteiro para o fim. A bancada só mostra o fim do log (o
+resultado chega quando a rodada termina); por isso o `rodar.py` repete no fim a lista das erradas. A regra: mudança em
+`assistente*.py` só vai à main depois do banco inteiro no branch.
+
 ### O conector do Claude é UM só, aqui, e lê o que o bot lê (17/11/2026)
 
 O dono: "E se fizer isso como se fosse mcp do gestao solar ai fica um so para todos sistemas. Igual é o bot hoje".
 `https://api.gestao.solar/mcp` (`bff/app/api/v1/mcp.py`): a pessoa conecta no Claude dela e entra com a conta do GS
 (página daqui, OAuth + PKCE; token `gs_mcp_…`, 90 dias, só o hash em `gs_mcp_tokens`). Lê os produtos que o bot
 responde a ela (`User.bot_ativo`: liberado pelo gerente E com o token próprio), repassando ao `/mcp` de cada produto
-com o token PESSOAL dela; as ferramentas ganham o prefixo do SERVIÇO (`monitoramento_` / `manutencao_`), e o texto de lá
+com o token PESSOAL dela; as ferramentas ganham o prefixo do SERVIÇO (`monitoramento_` / `manutencao_` / `termovision_`), e o texto de lá
 perde o nome do produto (`_sem_marca`; regra do vocabulário do cliente). A lista de cada produto mora lá
 (no meuWatt, o gate `tests/test_mcp_cobertura.py` do mw-api): aqui não se copia ferramenta. Só consulta; ação segue no
-bot. Produto novo no conector = linha em `SERVICOS` + o `/mcp` dele aceitando o token pessoal. O meuGuarda ("quero
+bot. Produto novo no conector = linha em `SERVICOS` + o `/mcp` dele aceitando o token pessoal. A exceção é o
+TermoVision (24/11/2026), que não tem token: entra em `SERVICOS` com produto `None`, vale para quem
+`assistente_termovision.disponivel` e a consulta vai com a sessão da pessoa pela asserção
+(`assistente_termovision.ClienteMcp`); o conector só lista e só roda as ferramentas de leitura de lá (`so_le`), o que
+muda algo segue no bot, com o Sim. O meuGuarda ("quero
 conector do meuguarda também, nesse do GS") não tem conector próprio: as LEITURAS do bot moram em `MEUGUARDA`
 (estado e alarmes abertos, eventos de um período, a foto de agora como imagem), com o acesso ao meuGuarda; o link ao
 vivo fica de fora (abre a câmera sem login).
@@ -562,7 +602,8 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
 - **O passe** (`login_externo.assinar_login`, v2): JWT RS256 de 2 min e uso único, com as usinas que a pessoa vê
   (`usinas`, `todas_as_usinas` ou `usinas_fora`). Contrato em `docs/CONTRATO_PASSE.md`: a janelinha
   (`/entrar/<sistema>?janela=1&volta=` → `postMessage`), a navegação (`#assercao=`) e o servidor a servidor. A volta só
-  vai aos endereços de `login_externo.SISTEMAS`.
+  vai aos endereços de `login_externo.SISTEMAS`. A entrada sozinha (cookie `gs_entrada`, `silencioso=1`, §2b do
+  contrato) está em "Entrar sozinho nos produtos", na §8.
 - **O registro** (`gs_acessos`; tela Registro de acessos no adm-gs e no oem-gs): entrada no GS, passe ENTREGUE a um
   sistema (se o sistema aceitou, quem diz é o registro de lá: nunca escreva "entrou no sistema"), recusa, bloqueio, troca
   de senha e mudança de acesso (inclusive token conectado ou tirado, cadastro ligado ao meuPlano, empresa desativada), com IP, aparelho, quem fez (`por_id`) e a empresa onde a mudança aconteceu
@@ -605,11 +646,13 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
   casar sozinho; sem sugestão; os tipos de nó de cada um em `sugestao_de_nos.TIPOS_DO_NO`). O gateway (`gw:<id>`,
   tipo `gateway`, sempre da usina) entrou do mesmo jeito, no quarto grupo. Só a string não se liga
   à mão.
-  ⛔ **É a segunda exceção, e a única ESCRITA,
+  ⛔ **É a segunda exceção, e a primeira ESCRITA,
   do "a chave sozinha não fala por ninguém"** (`PUT`/`GET /interno/maquina/usinas/{gs}/dispositivos`): o sistema grava
   só as referências DELE de dispositivo, só nas usinas ligadas a ele, nunca um dado da usina e nunca a referência de
   outro sistema. Manda a lista INTEIRA; o que não veio fica ausente (`ativo` falso, nunca apagado) e a referência de
   outra usina recusa o pedido inteiro (409). Não alargue: escrita nova só com a chave não nasce sem essa estreiteza.
+  As que vieram depois seguem a mesma regra: `PUT …/dispositivos/nos`, `PUT /interno/maquina/dispositivos/nascimentos/{gd}` e os dois `PUT` das
+  fichas (`…/usinas/{gs}/fichas` e `/maquina/fichas/pulso`).
   **O meuPlano liga os nós dele** (fase 3, 1ª fatia, 27/11/2026; `PUT …/dispositivos/nos`, `dispositivos.ligar_nos`):
   não cria dispositivo, só grava a coluna DELE (`mp_node_id`) no dispositivo que já existe, pela referência padrão. Um
   nó é UMA posição (o nó em outro dispositivo é 409, salvo a troca no mesmo pedido); **não vir no pedido não é
@@ -633,7 +676,9 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
   referência desconhecida é 409 com `nascimentos_abertos` e nada é gravado; sem ela, o dispositivo criado lá cujo
   resultado não chegou ganharia um segundo número. A usina sem nascimento aguardando responde como antes, byte a byte
   (há teste). Liberar outro tipo é mudança de código, junto com o caminho de remoção dele no meuWatt.
-  Tudo atrás de `NASCIMENTOS` (padrão falso): desligado, as quatro rotas da equipe são 404 e as duas da máquina 503,
+  Tudo atrás de `NASCIMENTOS` (padrão do código falso: testes e ambiente local; ⚠ LIGADO em produção desde
+  01/12/2026, junto com `FICHAS_GRAVAR` e `FICHAS_LER`, pelo `ENV` no fim do `bff/Dockerfile`; a variável do Coolify
+  com `false` vence e desliga sem deploy): desligado, as quatro rotas da equipe são 404 e as duas da máquina 503,
   então nenhum pedido novo nasce, e ⛔ NENHUM caminho de antes da fase 5 lê `gs_device_nascimentos`: a guarda da foto
   não roda e o filtro das listas (`dispositivos.so_nascidos`, a ÚNICA forma de filtrar o que não nasceu) some; essas
   rotas fazem as consultas de antes, letra por letra (`tests/test_fases_desligadas.py` conta as consultas e roda as
@@ -641,6 +686,58 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
   mais a lista: risco de número em dobro) e devolve às listas os números que não nasceram, sem referência; antes de
   desligar, cancele os pedidos aguardando. Vale o mesmo para as fichas: com `FICHAS_LER`/`FICHAS_GRAVAR` falsos,
   nenhuma rota de antes toca as tabelas delas.
+- **As fichas dos dispositivos** (guarda-chuva, fase 6, 30/11/2026; `services/fichas.py`, contrato em
+  `docs/CONTRATO_FICHAS.md`, vetores em `docs/contrato_fichas_vetores.json`, que todo sistema roda na suíte dele): cada
+  sistema deixa no GS um JSON pequeno de fatos por dispositivo, e o GS guarda só a ÚLTIMA de cada sistema por
+  dispositivo (sem histórico; ele mora no sistema de origem) e não interpreta os fatos. O fato que importa é o serviço
+  em andamento do meuPlano (`work_in_progress`), que tem de chegar a quem age no equipamento pelo meuWatt. As tabelas
+  NÃO se chamam "fichas": `gs_device_cards`, `gs_device_cards_rev` e `gs_device_cards_sync` (migração `7f1c93ab52de`).
+  Porta da máquina (`api/v1/interno_fichas.py`, só a chave do sistema): `PUT /interno/maquina/usinas/{gs}/fichas` (o
+  lote; com `"evento": true` é o caminho rápido), `PUT /interno/maquina/fichas/pulso`,
+  `GET /interno/maquina/fichas/revisoes` (o cursor da frota) e `GET /interno/maquina/usinas/{gs}/fichas`. Equipe
+  (`api/v1/empresa_fichas.py`): `GET /api/empresa/usinas/{id}/dispositivos/{gd}/ficha` e o mesmo em `/api/tecnico/…`;
+  o cliente, o bot e a conta da plataforma não leem. Com `FICHAS_LER` ligado, as respostas de
+  `GET /api/empresa/usinas/{id}/dispositivos` e `PUT …/dispositivos/nos` trazem em cada equipamento `fichas` (os
+  sistemas com ficha viva); com `FICHAS_LER` falso a chave nem vem. Só a API: a tela Equipamentos ainda não mostra.
+  Quem grava: `FICHAS_SISTEMAS` (padrão `meuwatt,meuplano`; o TermoVision entra acrescentando o nome). A usina
+  desligada de um sistema deixa de SERVIR as fichas dele, sem apagar. Ordem de ligar e desligar: `CONTRATO_FICHAS.md`
+  §10. ⛔ Nunca viaja nome de pessoa, texto digitado, contato, endereço de rede nem número comercial (energia, perda,
+  disponibilidade). A ordem é a do `generated_at`, não a da chegada (a mais velha que a guardada é recusada,
+  `older_than_stored`); o `rev` é o cursor de quem lê. Estas rotas nunca escrevem em `gs_device_links` nem em
+  `gs_plant_links`. ⛔ **Na porta da máquina cada sistema lê só o que os OUTROS deixaram**:
+  `GET …/usinas/{gs}/fichas` tem `de=outros` por padrão e `GET …/fichas/revisoes` sempre deixa de fora as fichas e as
+  voltas de quem chama (lá não existe `de`). Para conferir as fichas do meuWatt, leia com a chave do meuPlano, ou com a
+  do próprio meuWatt e `de=todas` no `GET …/usinas/{gs}/fichas`, e vice-versa; lista vazia com a própria chave não quer
+  dizer que nada foi gravado.
+- **A caixa pessoal do WhatsApp** (01/12/2026; no BFF `services/caixa_pessoal.py`, `api/v1/interno_caixa.py`,
+  `gs_caixa_ligacoes`, migração `c9e1a3b5d7f0`; no gateway `whatsapp/gateway/services/caixa.py`,
+  `whatsapp/gateway/core/cripto.py`, migração `f4a6c8e0b2d4`; contrato em `docs/CONTRATO_SISTEMAS.md`, "A caixa pessoal
+  do WhatsApp", e `docs/PLANO_WHATSAPP_TECNICOS.md` §10): o número de cada pessoa é só dela. O que passa por um número
+  de `wa_contas` é guardado no gateway CIFRADO com a chave da pessoa (`cripto.cifrar_da_pessoa`), e ⛔ nunca vai ao bot
+  (`/evento`), ao "digitando", à cópia crua (`ENCAMINHAR_URLS`), à trilha de status nem à saúde. As rotas
+  `/api/v1/interno/caixa/*` (conversas, mensagens, publicar, ligações, enviar, mídia) são SÓ do meuPlano (o help-desk)
+  e exigem a sessão do passe da PRÓPRIA pessoa em `X-Sessao-GS`, sem a transição dos 60 dias; nenhuma rota aceita o id
+  de outra pessoa, e gerente, admin, outro sistema ou sem sessão recebem o mesmo 404 (há teste de vazamento dos dois
+  lados: `bff/tests/test_caixa_pessoal.py`, `whatsapp/tests/test_caixa.py`). Tela "Meu WhatsApp" no oem-gs para
+  qualquer pessoa da empresa, o gerente também (`painel/src/features/tecnico/MeuWhatsapp.tsx`). No bot, `minha_caixa`
+  (`services/assistente_caixa.py`) procura só na caixa de quem fala, e o turno fica fora do Log e da cópia do gateway.
+- **O aviso de parada é instantâneo** (o dono, 21/11/2026: "preciso que as notificações de desligamentos sejam
+  instantâneas"; `api/v1/meuwatt_webhook.py`): quem confirma a parada é o meuWatt, e o
+  `src/integrations/paradas_webhook.py` do mw-api (o mesmo que avisa o meuPlano) chama
+  `POST /api/v1/interno/meuwatt/paradas`. O corpo só diz QUAL usina; a varredura de sempre relê o meuWatt com o token
+  de quem enxerga a usina e avisa já, sem os 20 min de `avisos.PERSISTENCIA_MINUTOS` (a régua é a confirmação de lá).
+  Também vale para tracker travado/voltou. Assinatura HMAC-SHA256 com `MEUWATT_WEBHOOK_SECRET` sobre
+  `"{timestamp}.{corpo}"` (`X-MeuWatt-Timestamp`, `X-MeuWatt-Signature: sha256=<hex>`); carimbo com mais de 5 min é
+  recusado; ⛔ sem o segredo a rota responde 503 e o aviso volta a depender do motor de 10 min mais a persistência (até
+  meia hora). O motor segue como rede de segurança.
+- **"Processar <usina>" no TermoVision pelo bot** (o dono, 23/11/2026; `services/assistente_termovision.py`, contrato
+  em `docs/contrato-gs-processar.md` do repositório do TermoVision: quem muda avisa): quem pede é a PESSOA (o GS assina
+  a asserção dela, a plataforma nunca; sem o TermoVision liberado a ferramenta não existe). Ler as opções volta na
+  hora; pedir o processamento é AÇÃO com o Sim (roda horas nos PCs e pode criar a usina). Usina já pronta só manda o
+  link; refazer só quando pedem. O andamento chega pelo aviso (`api/v1/termovision_aviso.py`), que só RELÊ o andamento
+  lá pelo token de um pedido daqui (`gs_processamentos_tv`, migração `c3e5a7b9d1f2`) e manda uma mensagem curta quando
+  a etapa muda. A API do TermoVision é `TERMOVISION_API_URL`, padrão `https://termovision.gestao.solar` desde
+  30/11/2026 (`app.termovision.tech` saiu do DNS).
 - **O cadastro mestre da usina** (R10, `services/dados_da_usina.py`): nome, endereço, cidade, UF, coordenada e kWp
   moram em `gs_plant_links`, com histórico por campo (`gs_usinas_historico`: quem, de qual sistema, antes e depois). A
   usina criada num sistema se registra no GS (`POST /interno/usinas`); a PARECIDA (`parecidas`) espera o gerente em
@@ -726,7 +823,8 @@ a apresentar cache como se fosse leitura ao vivo, que é exatamente o defeito ac
 
 ### PDF é sempre in-app
 
-Exiba pelo `PdfViewer` (pdf.js em WebView), com "Enviar cópia" no share sheet nativo. Nunca
+Exiba pelo `LeitorPdf` (`app/src/components/LeitorPdf.tsx`, pdf.js em WebView; quem abre é o
+`AbrirPdf`), com "Enviar cópia" no share sheet nativo. Nunca
 entregue o arquivo a um app externo direto — no Android isso dá tela preta silenciosa.
 
 ### Cor só significa estado
@@ -745,7 +843,10 @@ quando é o que está na tela — ver acima.
 **Expo Go exige a build do SDK 57.** Cada build do Expo Go embute uma única versão de SDK.
 A da loja pode estar atrás; a build certa sai de [expo.dev/go](https://expo.dev/go).
 
-**O endereço de produção é o do Railway, não o domínio próprio.** Conferido por probe em
+**⛔ HISTÓRICO (até 22/10/2026): a produção era o Railway.** Hoje é o Coolify da KingHost, com
+domínio próprio (`api.gestao.solar`, `app.gestao.solar`, `adm.gestao.solar`, `oem.gestao.solar`):
+ver "Desde 22/10/2026 a produção é o COOLIFY". Os endereços `*.up.railway.app` abaixo não são mais
+a produção. Conferido por probe em
 04/09/2026:
 
 | | Endereço | Estado |
@@ -763,6 +864,11 @@ que nunca foi apontado, e apontá-lo é trabalho pendente no DNS.
 `adm.gestao.solar` e o cliente para `app.gestao.solar` (os dois domínios ainda a comprar e
 apontar). O endereço que o código declarava (`appgestao.up.railway.app`) nunca existiu — o
 domínio real que o Railway gerou é `appgestao-production-15cb.up.railway.app`.
+
+⛔ **HISTÓRICO (Railway, até 22/10/2026):** o serviço `appgestao` não era ligado ao GitHub e o
+portal subia com `railway up` à mão. Desde o Coolify, **push na `main` publica os apps sozinho,
+inclusive o portal e o painel** (ver "Desde 22/10/2026 a produção é o COOLIFY"); o aviso abaixo, o
+passo a passo "Publicar o portal" e as "Três armadilhas do deploy" só valem como registro.
 
 ⚠ **O serviço `appgestao` não está ligado ao GitHub**, então **não há deploy automático no
 push**: cada mudança do portal exige um `railway up` à mão. Quem tiver acesso de conta deve
@@ -878,7 +984,8 @@ continua funcionando. Se uma onda nova precisar entrar, ela entra em `TODOS_OS_B
 bloco desconhecido é 400 com a frase, nunca coluna vazia sem explicação.
 
 **A lentidão do relatório de manutenção era o pooler, não a consulta.** O gate
-`validate_relatorio_manutencao.py` mede o tempo numa usina real: com o pooler do Supabase
+`validate_relatorio_manutencao.py` (no repositório do meuPlano, `backend/scripts/`; não existe
+neste) mede o tempo numa usina real: com o pooler do Supabase
 saturado (teto de 15 clientes em modo sessão), cada uma das 12 idas custava ~1,5 s e o
 relatório levava 18–23 s; com o pooler livre, as MESMAS 12 idas custam ~200 ms e o total é
 2,4 s. Antes de investigar consulta lenta, confira quantas sessões estão abertas contra o
@@ -886,17 +993,19 @@ banco — o erro `EMAXCONNSESSION` aparece nos logs quando o teto estoura.
 
 **Não há CI: nada roda os gates além de quem desenvolve.** Não existe `.github/` neste
 repositório. Os únicos automáticos são os que moram dentro do `docker build`, e eles não
-cobrem todo mundo: o `build` do portal é `tsc --noEmit && node scripts/regra0.mjs && vite
-build`, o do painel é só `tsc -b && vite build` — o painel não passa pela regra 0. Um push
+cobrem todo mundo: o `build` do portal é `npm run check && vite build` (`check` = `tsc --noEmit &&
+node scripts/regra0.mjs`), o do painel é `tsc -b && vite build && node scripts/classes.mjs` — o painel não passa pela regra 0, mas passa pelo `classes.mjs`: `className` com classe própria que não existe no CSS gerado (`botao` em vez de `btn-primario`, 28/09/2026) derruba o build. ⚠ Os testes do portal (`npm test`, vitest, `src/**/*.test.{ts,tsx}`) NÃO rodam no `check` nem no `build`: rode à mão. No app, `npm run check` já inclui o `npm test` (`node --test`). Um push
 com tipo quebrado não é barrado em lugar nenhum: vira um deploy que falha no build e deixa
 a versão antiga no ar, em silêncio. Front novo nasce com o `regra0.mjs` no `build`, ou
 nasce sem gate.
 
-**O healthcheck do painel mente, e o do portal não.** `painel/railway.json` aponta para
-`/`, que devolve o `index.html` mesmo com o bundle quebrado — o Railway declara saudável um
+**O healthcheck do painel mentia no Railway (histórico: a produção é o Coolify desde
+22/10/2026), e o do portal não.** `painel/railway.json` aponta para
+`/`, que devolve o `index.html` mesmo com o bundle quebrado — o Railway declarava saudável um
 painel que não abre. O portal corrigiu isso com `location = /saude { return 200 "ok"; }` no
-nginx e `healthcheckPath: "/saude"`. Ao criar serviço de front novo, copie o **portal**;
-copiar o painel (que é o que está no ar, e por isso o modelo natural) reintroduz o defeito.
+nginx e `healthcheckPath: "/saude"`. Os dois `railway.json` seguem no repositório com esses
+valores. Ao criar serviço de front novo, copie o **portal**;
+copiar o painel reintroduz o defeito.
 
 **Testar contra o BFF local a partir do celular não funciona sem preparo.** O firewall do
 Windows não tem regra para a porta 8100 — o `python.exe` do venv não é o `node.exe`, que já
@@ -925,8 +1034,13 @@ lista quatro que existem (`(tabs)/manutencao`, `cronograma/[usinaId]`, `document
 - Não há endpoint `/equipment/{id}/history` no mw-api. O histórico de paradas do
   equipamento, quando for montado, sai do detector novo (`/shadow-breakdowns/queue`, linhas
   pelo `slot_id`) — nunca do coletor antigo (`breakdowns/range`).
-- Não há vínculo automático entre a usina do meuWatt e a do meuPlano. O vínculo é a tabela
-  `gs_plant_links`, preenchida à mão.
+- Não há junção automática entre a usina do meuWatt e a do meuPlano. O vínculo é a tabela
+  `gs_plant_links`: a usina criada num sistema se registra sozinha, ligada só ao id de lá; dizer que
+  duas são a mesma é sempre decisão do gerente (a parecida fica "a confirmar" — ver "O cadastro
+  mestre da usina", §5). O gerente também cria a usina aqui ("usina nasce no GS", o dono, 25/11/2026; plano
+  e estado das fases em `docs/USINA_NASCE_NO_GS.md`): oem-gs › Proprietárias › "Nova usina"
+  (`POST /api/empresa/usinas/nova`: nasce no GS e, com o token da EMPRESA, no meuPlano; parecida = 409 com
+  a lista; o meuWatt só entra quando a usina ganha coletor).
 - O motor de PDF vetorial **não roda em React Native** — depende de DOM. Roda no Chromium
   headless do BFF.
 
@@ -938,13 +1052,14 @@ Trabalho que precisa acontecer no meuWatt e no meuPlano:
 
 | Onde | O quê | Estado |
 |---|---|---|
-| `mw-fe` | Rota de impressão headless + `window.__gsCapturePdf()` | pendente — bloqueia o PDF sob demanda |
-| `mw-api` | Token pessoal para o BFF (`/auth/tokens`, migration 131) | **feito e no ar** (13/08/2026) |
+| `mw-fe` | Rota de impressão headless: `?relatorio_pdf=<doc>&usina=<slug>&mes=AAAA-MM`, com `<doc>` = `geracao` ou `paradas` (`RelatorioPdfBot.tsx`); o PDF sai em `window.__mwRelatorioPdf` | **feito** — é o que `bff/app/services/relatorio_pdf.py` abre |
+| `mw-api` | Token pessoal para o BFF (`/auth/tokens`, migration 133) | **feito e no ar** (13/08/2026) |
 | `meuPlano` | Token pessoal equivalente (migration `jt00pat11ok0`) | **feito e no ar** (13/08/2026) |
-| `meuPlano` | `_TETO_NIVEL_CLIENTE` respeitar `nivel_acesso` (teto 2) | pendente — bloqueia L2 no assistente |
+| `meuPlano` | `_TETO_NIVEL_CLIENTE` respeitar `nivel_acesso` (teto 2) | **feito** (`tools_consulta.teto_do_cliente`: o nível da conta, limitado ao teto 2) |
 
-As duas pontes estão conectadas e testadas contra produção: `api.meuwatt.com.br` e
-`meuplano.up.railway.app`.
+As duas pontes apontam para produção: `api.meuwatt.com.br` e `api.meuplano.solar` (padrões de
+`meuwatt_api_url` e `meuplano_api_url` em `bff/app/core/config.py`; até 17/10/2026 a do meuPlano era
+`meuplano.up.railway.app`, e foi contra ela que a ponte foi testada).
 
 **Paradas vêm do detector NOVO do meuWatt** (`GET /shadow-breakdowns/queue?plantId=`, o da
 tela de Paradas de lá), desde 24/10/2026 — `bff/app/api/v1/paradas.py`. O coletor antigo
@@ -987,9 +1102,12 @@ meuWatt = o papel da pessoa na usina não classifica (só admin, admin do sistem
 
 **Relatório mensal NÃO REVISADO** (dono, 11/11/2026: "somente quando pedir por WhatsApp ou bot … será enviado, porém,
 com marca 'relatório não revisado'"): `relatorio_pdf` com o mês SEM relatório emitido pela equipe (geração ou
-paradas; o resumo executivo não tem) não diz mais "não há": pede o PDF não revisado ao gerador do srvclaude
-(`helper_bot.relatorio_nao_revisado` → `POST /relatorio/pdf` pelo MESMO túnel e chave do helper → `meuwatt-relatorio-pdf`,
-navegador sem tela com o token do meuWatt DA PESSOA), com carimbo em toda folha e, no de geração, os comentários da IA
+paradas; o resumo executivo não tem) não diz mais "não há": pede o PDF não revisado ao gerador
+(`helper_bot.relatorio_nao_revisado`; nos dois caminhos o navegador sem tela usa o token do meuWatt DA PESSOA): desde
+26/11/2026, com `RELATORIO_PDF_URL=interno`, é a própria API do GS (`bff/app/services/relatorio_pdf.py`: abre
+`app.meuwatt.com.br/?relatorio_pdf=…` num Chromium sem tela, um por vez, fila de 3); com outra URL, ou vazia (cai no
+`HELPER_BOT_URL`), segue o caminho de antes (`POST /relatorio/pdf` pelo MESMO túnel e chave do helper →
+`meuwatt-relatorio-pdf` do srvclaude), com carimbo em toda folha e, no de geração, os comentários da IA
 do relatório (mw-analise) marcados como dela. O de geração leva ~3 min quando a IA ainda não comentou o mês: o bot avisa
 antes. Mês com relatório emitido segue mandando o arquivo de sempre. Teste: `tests/test_relatorio_nao_revisado.py`.
 
@@ -1057,7 +1175,14 @@ apelido, perfil, portão, empresa e se o gerente liberou — `meuguarda`/`termov
 senão, redirecionamento aberto); a rota genérica é a ÚLTIMA do arquivo (há teste de que as fixas vêm antes). A tela de
 entrar do PRÓPRIO produto também aceita o apelido e a senha do GS, servidor a servidor: `POST
 /api/v1/auth/produtos/<produto>/assercao` devolve a mesma asserção. Botões "Abrir o meuGuarda/TermoVision" nos três
-portões (`GET /api/sessao/produtos`: só os liberados). A entrada ÚNICA, para qualquer conta ("no final é tudo o mesmo login",
+portões (`GET /api/sessao/produtos`: só os liberados). **Botão do helper** (28/11/2026): o mesmo
+`GET /api/sessao/produtos` devolve `helper` para quem tem o helper liberado no bot (`usuario.bot_helper`) e entra no
+meuWatt (`usuario.entra_no_meuwatt`); sem o `bot_helper`, `POST /api/sessao/helper` (a rota genérica
+`/api/sessao/{produto}`) é 403. O helper não tem passe próprio: entra com o passe do MEUWATT
+(`login_externo.assinar(usuario, Produto.MEUWATT, …)`), que vai no fragmento (`#assercao=`). É a ÚNICA volta em `http`
+(`login_externo.SO_HTTP`): o helper (`HELPER_WEB_URL`, padrão `http://helper.gestao.solar`; `dev-helper.gestao.solar`
+também é aceito) só existe pela VPN e ainda não tem certificado; o fragmento não sai do navegador. Do lado de lá, é o
+helper 2.52.1 que entra com esse passe sem pedir a senha (commit `b142c30` deste repositório). Não "corrija" para https. A entrada ÚNICA, para qualquer conta ("no final é tudo o mesmo login",
 o dono): `gestao.solar/entrar/<produto>` (portal) segue direto com a sessão de dono de usina e, sem sessão, pede o apelido
 e a senha do GS de qualquer conta (`POST /api/sessao/<produto>/com-senha`, a volta conferida antes da senha); é o botão
 do TermoVision. **O GS é o autenticador** (o dono, 12/11/2026: "não quero fazer login, já estou autenticado via Gestão"):
@@ -1074,6 +1199,16 @@ daqui (não têm token nem conexão), só recebem o login.
 Banco de perguntas: os casos com `origem`
 "meuGuarda"; `"sem": ["bot_meuguarda"]` (a atuação) ou `["meuguarda_liberado"]` (o acesso) num caso tira só naquele
 processo (`testes-ia/rodar.py`).
+
+**Entrar sozinho nos produtos** (01/12/2026, o dono: "se eu estiver logado no gestão solar, quando eu entrar em qualquer
+produto é para entrar automaticamente"; contrato em `docs/CONTRATO_PASSE.md`, 2b): além do navegador em gestao.solar, a
+sessão de ENTRADA vai num COOKIE `gs_entrada` para todo `*.gestao.solar` (HttpOnly, SameSite=Lax, Secure, só no caminho
+`/api/sessao`; `api/v1/sessao.py`), porque a sessão de cada portão mora no localStorage do endereço dele e a página de
+entrar não a enxerga. Nasce no login de qualquer portão (`POST /api/sessao/lembrar`, chamado por `painel/src/lib/api.ts`
+e `portal/src/lib/api.ts`) e morre no "sair" e no "encerrar". A página `gestao.solar/entrar/<produto>` tenta o cookie
+antes do formulário; com `&silencioso=1` nunca mostra o formulário: sem sessão no GS, volta ao produto com
+`#gs=sem_sessao`, e ele mostra a tela de entrar dele. Fora de `gestao.solar` (localhost, sslip) o cookie fica sem
+domínio. Teste: `bff/tests/test_entrada_automatica.py`.
 
 **Tracker travado** (dono, 08/11/2026; push do aplicativo, `services/avisos.trackers_por_usuario`): o meuWatt detecta
 o travamento (bit de falha do controlador 10 min seguidos) e guarda os comandos do helper (mw-api 4b9fadb); daqui se
@@ -1229,7 +1364,7 @@ IP 10.1.130.2" —, data e IP também ficam, e o trecho "do inversor 13" não es
 "senha do inversor 13 é 4821" passava em claro — avaliação 22; o ":" depois do número do equipamento, com espaço,
 também: "Senha do inversor 13: 4821", "PIN do ABS 3: 1234" — avaliação 23. A prosa fica: a palavra minúscula que
 continua a frase — "é definida no oem-gs", "desta mensagem: ela é só para equipamento", o aviso do próprio bot que
-saía comido — e as de `_PROSA`, "é pessoal, não a passe" — `_e_prosa`; avaliação 24: adivinhar a prosa pela forma
+saía comido — e as de `_COMUNS`, "é pessoal, não a passe" — `_e_prosa`; avaliação 24: adivinhar a prosa pela forma
 da palavra deixava em claro "a senha do SmartLogger é changeme para o usuário admin", e a prosa passou a ser uma lista
 POSITIVA — o resto some; também a seta e o travessão logo depois da palavra, "a senha nova ficou X", a lista de
 credenciais "admin / senha X" e o segundo segredo da frase "… e do 4 é Y"; "código" só de porta/cadeado: "Código do
@@ -1302,7 +1437,7 @@ trazer a usina junto: sem ela, o helper confere o IP contra TODAS as usinas do t
 aplicativo e, para o TÉCNICO, a carteira da empresa (é ele quem vai a campo); leitura que não
 nomeia a usina é filtrada por ele (`_CAMPOS_DE_USINA`: `api_slug`, `slug`, `plant_id` e `plant` —
 o da trilha `/api/audit/list`, que passava inteira; avaliação 15). Qualquer outra
-mensagem DESARMA a ação (menos a afirmativa ambígua com o SIM esperando, abaixo): "não", "cancela", "não quero" SOZINHOS respondem "Cancelado" pelo
+mensagem DESARMA a ação (menos, na ação do SIM, a afirmativa ambígua, abaixo, e o que entra na FILA — `helper.espera_a_vez`; a ação da senha segue caindo com qualquer outra mensagem): "não", "cancela", "não quero" SOZINHOS respondem "Cancelado" pelo
 sistema — no passo 2 de um pedido, dizendo o que os passos de antes JÁ fizeram (`_o_que_ficou`;
 "Nada foi feito" escondia a OS 1843, avaliação 15); "Não, o técnico é o Diogo" é correção — a
 ação cai e a frase vai à IA (`so_cancela`; avaliação 12: a correção se perdia), que ouve, só
@@ -1482,6 +1617,14 @@ export EXPO_TOKEN=$(sed -n 's/^Expo:[[:space:]]*//p' "/c/dev/Gestao Solar/.env.t
 O arquivo é `.txt` e mora na raiz — é por isso que uma busca por `.env` não acha, e é por isso
 que o `rg`/Grep passa batido: sendo ignorado pelo git, ele fica invisível na busca padrão.
 
+**Na máquina do Gabriel o caminho é outro** (ele trabalha neste repositório desde 26/11/2026; fato operacional dessa
+data, não está no código): o `.env.txt` acima é da máquina do Renan. Lá os segredos vêm do cofre (Vaultwarden do Renan,
+pela VPN, CLI `bw` com o login do próprio Gabriel; coleções "Gestão Solar · meuWatt · meuPlano", "TermoVision",
+"meuGuarda" e "Gabriel"). As chaves dos sistemas para conferir a porta da máquina estão no cofre
+(`gestaosolar-meuwatt-chave`, `gestaosolar-meuplano-chave`), não no `.env` local. ⛔ Nunca imprima o valor: mascare a
+NOTA INTEIRA do cofre, não só as linhas `chave=valor` (em 27/11/2026 uma nota saiu inteira numa saída de comando). No
+Windows, procure o item pela parte sem acento do nome: o `bw --search` falha com acento.
+
 ### BFF, painel e portal → Railway, no push
 
 **O push para `main` dispara o deploy — mas só do que está ligado ao GitHub**, e hoje isso é
@@ -1541,7 +1684,7 @@ Confirme por probe, nunca pelo push. `/openapi.json` **não serve** — docs est
 produção e a resposta vem vazia. Use o par rota-nova × caminho-irmão-inexistente:
 
 ```bash
-B=https://gestao-solar-production.up.railway.app
+B=https://api.gestao.solar
 curl -s -o /dev/null -w "%{http_code}\n" $B/api/v1/plants/1/xyz-inexistente   # 404 = controle
 curl -s -o /dev/null -w "%{http_code}\n" $B/api/v1/plants/1/<sua-rota-nova>   # 401 = está no ar
 ```
