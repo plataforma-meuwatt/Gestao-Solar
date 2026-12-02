@@ -52,10 +52,16 @@ causa nova que os trips seguintes montavam (o de 01/12 19:12 ainda gerava aviso 
 - De dia, o trip só é a causa da parada se aconteceu junto dela (até 15 min antes): o disjuntor abre e o inversor cai
   na hora. Os 12 h de antes valem só para o inversor que não ligou de manhã (lição 1, o 27 da madrugada).
 - "Skid DESARMADO agora" só com a leitura FRESCA do relé do skid sem energia passando; a bandeira sozinha é dado velho.
-- Aviso de "parado" que uma leitura fresca desmente (o relé do skid acima de 50 kW, ou o helper lendo os inversores em
-  Grid-On) não sai; o bot, perguntado, diz a contradição.
+- Aviso de "parado" que uma leitura de agora desmente não sai; o bot, perguntado, diz a contradição e não repete o "o
+  que fazer". A leitura desmente só o que o aviso afirma: o skid inteiro sem energia (desarmado, skid inteiro parado)
+  cai com o relé do skid acima de 50 kW, com qualquer inversor dele entregando (o inversor não entrega sem a rede) ou
+  com o helper lendo um deles em Grid-On; "Inv 42 parado (os outros do skid geram)" só cai com o próprio Inv 42
+  entregando (às 13:13 o relé do Skid 2 leu 0 kW com o céu fechado e os quatro inversores em 16 kW cada).
 - Um aviso por evento: a parada que já foi avisada não volta a sair quando a causa muda de código; os skids que
   pararam juntos vão numa mensagem só. O que já voltou há mais de 30 min é histórico, não aviso.
+- Cada evento de um skid é um só: a parada que começa depois de tudo do evento anterior ter voltado é outro evento (a
+  queda da rede das 09:17, de volta às 09:33, e a falha de comunicação das 11:17 viravam "parado desde 09:17 até
+  11:24"). Falha de comunicação sozinha não é parada.
 - Na conversa, a medida do relé mais velha que 20 min sai nula, com a hora da última leitura.
 
 **Regra:** `diagnostico.py` (`JANELA_TRIP_DIA`, `_kw`, `ultima_leitura`, `Achado.contradito`/`quando`/`fontes`),

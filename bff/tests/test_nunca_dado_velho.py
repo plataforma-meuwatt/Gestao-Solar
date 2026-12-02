@@ -203,7 +203,7 @@ async def test_o_helper_lendo_os_inversores_gerando_tambem_trava(monkeypatch):
 
     ah._VPN = None
     a = diagnostico.Achado("PARADA:zero_active_power", "skid inteiro parado", "alta", "Porto Ferreira", ["SKID-02"],
-                           datetime.now(UTC) - timedelta(minutes=6), de_parada=True)
+                           datetime.now(UTC) - timedelta(minutes=6), de_parada=True, todo_o_skid=True)
     await diagnostico.com_helper(Helper(), "porto-ferreira", [a])
     assert a.contradito == "o helper lê Inv 21, Inv 22, Inv 23, Inv 24 gerando agora"
     assert a.fontes[-1].startswith("helper, ao vivo às ")
@@ -249,3 +249,43 @@ async def test_a_queda_da_rede_e_a_falha_de_comunicacao_depois_sao_dois_eventos(
     assert a.quando == (f"trip 27/59 PhA às {diagnostico._h(rede - timedelta(minutes=1))}; parado desde "
                         f"{diagnostico._h(rede)} até {diagnostico._h(rede + timedelta(minutes=11))}")
     assert diagnostico._h(sem_dado) not in a.texto()
+
+
+def _monitor(agora: datetime, gerando: dict[str, tuple[str, float]], ha_min: int = 2):
+    """O `monitoring/current` do meuWatt: {inversor: (skid, kW)} lidos há `ha_min` minutos."""
+    async def monitoramento_atual(slug):
+        return {"inverters": [{"name": n, "meter_name": s, "active_power": kw * 1000,
+                               "last_read_at": _z(agora - timedelta(minutes=ha_min))} for n, (s, kw) in gerando.items()]}
+    return monitoramento_atual
+
+
+async def test_o_inversor_parado_com_os_outros_do_skid_gerando_ainda_avisa(varredura):
+    """A trava só desmente o que o aviso afirma: "Inv 42 parado (os outros do skid geram)" não é desmentido pelo relé
+    do skid medindo (os outros três geram, é o normal) nem pelos outros inversores; só o próprio Inv 42 entregando."""
+    agora = datetime.now(UTC)
+    parou = agora - timedelta(minutes=25)
+    varredura.mw.reles = [_rele(4, "SKID-04", 200.0, agora - timedelta(minutes=2))]
+    varredura.mw.monitoramento_atual = _monitor(agora, {f"Inv 4{i}": ("SKID-04", 200.0) for i in (1, 3, 4)})
+    varredura.estado["paradas"] = [_parada("SKID-04", "Inv 42", parou, None)]
+    [texto] = await varredura.rodar()
+    assert "Inv 42 parado (os outros do skid geram)" in texto
+    assert f"🕒 Aconteceu: parado desde {diagnostico._h(parou)}, ainda parado na última leitura" in texto
+    # o próprio Inv 42 entregando agora: desmentido, e a próxima volta não manda nada
+    varredura.estado["paradas"] = [_parada("SKID-04", "Inv 42", parou + timedelta(minutes=30), None)]
+    varredura.mw.monitoramento_atual = _monitor(agora, {f"Inv 4{i}": ("SKID-04", 200.0) for i in range(1, 5)})
+    assert await varredura.rodar() == []
+
+
+async def test_o_rele_lendo_zero_com_os_inversores_do_skid_gerando_nao_e_desarmado(varredura):
+    """Porto Ferreira, 02/12/2026 13:13: céu fechado, o relé do Skid 2 leu 0 kW e os quatro inversores dele entregavam
+    16 kW cada (13:16); a bandeira do 51-2 das 09:54 seguia "disparada" na lista. Sem o helper, sairia "DESARMADO"."""
+    agora = datetime.now(UTC)
+    varredura.mw.trips = {2: [{"timestamp": _z(agora - timedelta(hours=3, minutes=25)), "trip_code": "51-2",
+                               "event": "TRIPPED"}]}
+    varredura.mw.reles = [_rele(2, "SKID-02", 0.0, agora - timedelta(minutes=3))]
+    varredura.mw.monitoramento_atual = _monitor(agora, {f"Inv 2{i}": ("SKID-02", 16.4) for i in range(1, 5)})
+    assert await varredura.rodar() == []
+    achados = await diagnostico.diagnosticar(varredura.mw, {"slug": "porto-ferreira", "nome": "Porto Ferreira"}, [])
+    [a] = achados
+    assert a.titulo == "skid DESARMADO agora" and a.contradito.startswith("4 inversor(es) do skid entregando 66 kW")
+    assert a.para_ia()["titulo"].endswith("(DESMENTIDO pela leitura de agora)") and a.para_ia()["fazer"] == []

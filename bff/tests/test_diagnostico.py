@@ -166,7 +166,8 @@ async def test_helper_le_o_rele_mudo_e_os_inversores():
     import app.services.assistente_helper as ah
     ah._VPN = None
     rele = diagnostico.Achado("RELE_SEM_COMUNICACAO", "x", "media", "P", ["TR-02"], None)
-    parou = diagnostico.Achado("27", "x", "alta", "P", ["TR-02"], datetime(2026, 11, 13, 8, 46, tzinfo=UTC))
+    parou = diagnostico.Achado("27", "x", "alta", "P", ["TR-02"], datetime(2026, 11, 13, 8, 46, tzinfo=UTC),
+                               todo_o_skid=True)
     h = Helper()
     await diagnostico.com_helper(h, "p", [rele, parou])
     assert h.lidos == ["funcoes_ativas", "status_falhas"]
@@ -439,7 +440,7 @@ async def test_trava_parado_com_o_skid_gerando_nao_sai():
             return {"events": [{"timestamp": "2026-12-02T12:54:00Z", "trip_code": "51-2", "event": "TRIPPED"}]}
 
     paradas = [{**_parada("SKID-02", f"Inv 2{i}"), "stopped_at": "2026-12-02T14:17:00Z", "resolved_at": None,
-                "cause": "zero_active_power"} for i in range(1, 5)]
+                "cause": "zero_active_power", "inversores_no_skid": 4} for i in range(1, 5)]
     usina = {"slug": "porto-ferreira", "nome": "Porto Ferreira"}
 
     gerando = await diagnostico.diagnosticar(PF(272.0), usina, paradas, agora=agora)

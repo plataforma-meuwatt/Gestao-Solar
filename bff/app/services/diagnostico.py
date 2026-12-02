@@ -107,6 +107,10 @@ class Achado:
     #: Nasceu de uma PARADA (regras 1 e 2): o evento é a usina e o minuto em que ela começou; um aviso por evento
     #: (`avisos.diagnosticos_por_usuario`), por mais que a causa mude de código enquanto os trips chegam.
     de_parada: bool = False
+    #: O que o aviso afirma, para a trava conferir só isso: o skid INTEIRO sem energia (desarmado, skid inteiro
+    #: parado) ou só estes inversores parados (os outros do skid gerando é o normal: o relé medindo não desmente).
+    todo_o_skid: bool = False
+    inversores: list[str] = field(default_factory=list)
 
     @property
     def chave(self) -> str:
@@ -141,11 +145,14 @@ class Achado:
         return f"{self.usina}{' · ' + sk if sk else ''}: {self.titulo}", corpo.strip()
 
     def para_ia(self) -> dict:
-        return {"codigo": self.codigo, "titulo": self.titulo, "gravidade": self.gravidade, "skids": self.skids,
+        # o desmentido vai sem o "o que fazer": a IA repetia "não religue de longe, precisa de inspeção" (02/12/2026)
+        return {"codigo": self.codigo, "titulo": self.titulo + (" (DESMENTIDO pela leitura de agora)" if self.contradito
+                                                              else ""),
+                "gravidade": self.gravidade, "skids": self.skids,
                 "desde": hora_brt(self.desde.isoformat()) if self.desde else None,
                 "voltou": hora_brt(self.resolvido_em.isoformat()) if self.resolvido_em else None,
-                "causa": self.causa, "evidencias": self.evidencias, "fazer": self.fazer,
-                "religar_de_longe": self.religar_remoto, "ja_sabido": self.conhecido,
+                "causa": self.causa, "evidencias": self.evidencias, "fazer": [] if self.contradito else self.fazer,
+                "religar_de_longe": self.religar_remoto and not self.contradito, "ja_sabido": self.conhecido,
                 "contradito_agora": self.contradito, "aconteceu": self.quando or None, "fontes": self.fontes}
 
 
@@ -386,7 +393,51 @@ def _sem_trip(usina: str, juntos: list[tuple[str, list[dict]]], cegos: dict[str,
     return Achado("NAO_LIGOU" if nao_ligou else f"PARADA:{ps[0].get('cause')}",
                   _titulo_sem_trip(ps, inteiros, parciais, nao_ligou), "alta", usina, skids, _inicio(ps),
                   fim, causa, provas + [_verificacao(ps, vereditos)], fazer,
-                  quando=_quando_da_parada(_inicio(ps), resolvidas, nao_ligou), de_parada=True)
+                  quando=_quando_da_parada(_inicio(ps), resolvidas, nao_ligou), de_parada=True,
+                  todo_o_skid=bool(inteiros) and not parciais,
+                  inversores=sorted({str(p.get("slot_label")) for p in ps}, key=lambda n: (len(n), n)))
+
+
+#: O inversor que entrega mais que isto (leitura de agora) tem a rede no AC: o disjuntor do skid está fechado.
+INVERSOR_GERA_W = 1000
+
+
+async def _inversores_gerando(mw, slug: str, agora: datetime) -> dict[str, tuple[str, float, datetime]]:
+    """{inversor: (skid, kW, hora da leitura)} dos que entregam energia AGORA pelo monitoramento (leitura de até FRESCO).
+    Porto Ferreira, 02/12/2026 13:13: o relé do Skid 2 leu 0 kW com o céu fechado e os quatro inversores dele em 16 kW;
+    com a bandeira do 51-2 das 09:54 ainda "disparada", sairia "skid DESARMADO agora". Sem a leitura, {}."""
+    try:
+        atual = await mw.monitoramento_atual(slug) or {}
+    except Exception:                                      # noqa: BLE001 — sem ela, ficam as outras provas
+        return {}
+    saida = {}
+    for i in atual.get("inverters") or []:
+        t = _quando(i.get("last_read_at") or i.get("timestamp"))
+        w = i.get("active_power")
+        if t and agora - t <= FRESCO and isinstance(w, (int, float)) and w > INVERSOR_GERA_W and i.get("name"):
+            saida[_nome(i["name"])] = (i.get("meter_name") or "", w / 1000, t)
+    return saida
+
+
+def _nome(n: Any) -> str:
+    return " ".join(str(n or "").lower().split())
+
+
+def _desmentido(a: "Achado", gera: dict[str, float], vivos: dict[str, tuple[str, float, datetime]]) -> str | None:
+    """A leitura de agora que desmente o que o aviso afirma. O skid inteiro sem energia: o relé dele medindo ou qualquer
+    inversor dele entregando. Só uns inversores parados: esses mesmos entregando (os outros gerando é o normal)."""
+    provas = []
+    if a.todo_o_skid:
+        provas += [f"o relé do {s} mede {_n(gera[s])} kW agora" for s in a.skids if s in gera]
+        no_skid = [(n, v) for n, v in vivos.items() if v[0] in a.skids]
+    else:
+        no_skid = [(_nome(n), vivos[_nome(n)]) for n in a.inversores if _nome(n) in vivos]
+    if no_skid:
+        ultima = _h(max(v[2] for _, v in no_skid))
+        provas.append(f"{len(no_skid)} inversor(es) do skid entregando {_n(sum(v[1] for _, v in no_skid))} kW "
+                      f"(leitura das {ultima})" if a.todo_o_skid else
+                      f"{', '.join(sorted(n.title() for n, _ in no_skid))} entregando energia (leitura das {ultima})")
+    return "; ".join(provas) or None
 
 
 def _quando_da_parada(inicio: datetime, fins: list[datetime | None], nao_ligou: bool = False) -> str:
@@ -516,6 +567,7 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
             if chave in causas:                            # o mesmo trip em outro skid: um achado só
                 a = causas[chave]
                 a.skids.append(skid)
+                a.inversores += distintos
                 a.evidencias += [parada_txt] + ([prova] if prova not in a.evidencias else [])
                 a.desde = min(a.desde, inicio)
                 continue
@@ -529,7 +581,8 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                        "skid desarmou e os inversores ficaram sem gerar", item.gravidade, usina["nome"], [skid], inicio,
                        fim, causa, [parada_txt, prova], list(item.fazer), item.religar_remoto,
                        quando=f"trip {principal['funcao']} às {_h(principal['quando'])}; "
-                              + _quando_da_parada(inicio, resolvidas, nao_ligou), de_parada=True)
+                              + _quando_da_parada(inicio, resolvidas, nao_ligou), de_parada=True,
+                       todo_o_skid=True, inversores=list(distintos))
             causas[chave] = a
             achados.append(a)
         elif reais := [p for p in ps if p.get("cause") != "communication_failure"]:
@@ -562,7 +615,8 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                                   None, f"trip {e['funcao']} ({i.nome.lower()}) disparou às {_h(e['quando'])} e não limpou.",
                                   ["Os inversores deste skid não vão gerar até rearmar."], list(i.fazer), i.religar_remoto,
                                   quando=f"trip {e['funcao']} às {_h(e['quando'])}, sem limpar; o relé "
-                                         + (f"leu às {_h(leu)}" if leu else "leu agora") + " sem energia passando"))
+                                         + (f"leu às {_h(leu)}" if leu else "leu agora") + " sem energia passando",
+                                  todo_o_skid=True))
             ja.add(skid)
         comm = lido.get("comm") or {}
         if comm.get("status") == "unknown" and info is not None:   # nem mudo nem ok: quem chama não pode dizer "ok"
@@ -596,18 +650,20 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                                   [f"Tensões {' / '.join(_n(x) + ' V' if isinstance(x, (int, float)) else '—' for x in v)}"
                                    f" com o skid gerando {_n(pot)} kW."],
                                   list(i.fazer), conhecido=_sabido(fase, pode), parte=f.upper()))
-    # ── TRAVA: o que diz "parado" com o relé do skid medindo geração agora não é aviso ─────────────────────────────
+    # ── TRAVA: o que diz "parado" e uma leitura de agora desmente não é aviso ──────────────────────────────────────
     gera: dict[str, float] = {}
     for r in protecao:
         if r.get("transformer_name") and (kw := _kw(r, agora)) is not None and kw > GERANDO_KW:
             gera[r["transformer_name"]] = max(kw, gera.get(r["transformer_name"], 0))
+    vivos = await _inversores_gerando(mw, usina["slug"], agora) if any(
+        a.resolvido_em is None and a.codigo not in _DIZEM_PARADO for a in achados) else {}
     for a in achados:
         a.slug = usina["slug"]
         lidos = [t for r in protecao if r.get("transformer_name") in a.skids and (t := ultima_leitura(r))]
         a.fontes.append("meuWatt" + (", paradas do detector" if a.desde and a.codigo not in _DIZEM_PARADO else "")
                         + (f", relé lido às {_h(max(lidos))}" if lidos else ""))
-        if a.resolvido_em is None and a.codigo not in _DIZEM_PARADO and (vivos := [s for s in a.skids if s in gera]):
-            a.contradito = "; ".join(f"o relé do {s} mede {_n(gera[s])} kW agora" for s in vivos)
+        if a.resolvido_em is None and a.codigo not in _DIZEM_PARADO:
+            a.contradito = _desmentido(a, gera, vivos)
     return sorted(achados, key=lambda a: (_ORDEM.get(a.gravidade, 9), a.resolvido_em is not None))
 
 
@@ -678,5 +734,7 @@ async def com_helper(helper, slug: str, achados: list[Achado]) -> None:
             a.evidencias += _inversores(lidos)
             rodando = [d.get("tag") or d.get("name") for d, x in lidos
                        if x.get("ok") and any(p in str(x.get("estado") or "").lower() for p in ("running", "grid-on"))]
-            if a.resolvido_em is None and lidos and len(rodando) == len(lidos):
-                a.contradito = "; ".join(filter(None, [a.contradito, f"o helper lê {', '.join(rodando)} gerando agora"]))
+            # o skid inteiro: qualquer inversor dele rodando desmente; só uns inversores: esses mesmos rodando
+            alvo = rodando if a.todo_o_skid else [n for n in rodando if _nome(n) in {_nome(x) for x in a.inversores}]
+            if a.resolvido_em is None and alvo:
+                a.contradito = "; ".join(filter(None, [a.contradito, f"o helper lê {', '.join(alvo)} gerando agora"]))
