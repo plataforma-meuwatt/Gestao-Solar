@@ -11,6 +11,7 @@ estado mais comum enquanto ninguém preencheu a tela, e dizer isso é metade do 
 
 import asyncio
 from urllib.parse import quote
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -173,8 +174,15 @@ async def templates() -> list[dict[str, Any]]:
 
 
 async def enviar_template(
-    *, telefone: str, template: str, parametros: list[str], origem: str | None = None
+    *, telefone: str, template: str, parametros: list[str], origem: str | None = None,
+    evento_em: datetime | str | None,
 ) -> dict[str, Any]:
+    """O modelo aprovado na Meta: sempre aviso, então `evento_em` (a hora do EVENTO) é obrigatória; sem ela, ou com
+    mais de 1 h, não sai (`trava_de_horario`)."""
+    from app.services import trava_de_horario
+
+    if m := trava_de_horario.barrada(evento_em, origem or f"modelo {template}", telefone):
+        return {"ok": False, "wamid": None, "status": "barrada", "erro": f"trava de horário: {m}"}
     return await _req(
         "POST",
         "/interno/templates",
@@ -196,12 +204,20 @@ async def enviar_conteudo(
     botoes: list[dict[str, str]] | None = None, guardar: str | None = None,
     formulario: dict[str, Any] | None = None, cadastro: dict[str, Any] | None = None,
     lista: dict[str, Any] | None = None, avaliacao: dict[str, Any] | None = None,
+    evento_em: datetime | str | None = None,
 ) -> dict[str, Any]:
     """`tipo`: text | document | image | botoes | formulario (`{token, titulo, opcoes, marcados, aviso}`). Arquivo vai em base64 para o gateway subir na
     Meta; `botoes` (até 3, `{id, titulo}`) vão com o `texto` numa mensagem interativa; `lista` (tipo `lista`:
     `{botao, secao, linhas: [{id, titulo, descricao}]}`, até 10 linhas) é a lista interativa. `guardar`: o que
-    o gateway guarda no lugar do `texto` (a resposta sem as senhas; a Meta recebe a inteira)."""
+    o gateway guarda no lugar do `texto` (a resposta sem as senhas; a Meta recebe a inteira).
+
+    Com uma `origem` de aviso (`trava_de_horario.PROATIVAS`: o sistema fala primeiro), `evento_em` é a hora do EVENTO
+    que a mensagem conta; sem ela, ou com mais de 1 h, não sai. A resposta a uma mensagem da pessoa não passa por ela."""
     import base64
+
+    from app.services import trava_de_horario
+    if trava_de_horario.proativa(origem) and (m := trava_de_horario.barrada(evento_em, origem, telefone)):
+        return {"ok": False, "erro": f"trava de horário: {m}", "barrada": m}
     return await _req("POST", "/interno/conteudo", json={
         "telefone": telefone, "tipo": tipo, "texto": texto, "filename": filename, "mime": mime,
         "arquivo_b64": base64.b64encode(arquivo).decode() if arquivo else None, "origem": origem,

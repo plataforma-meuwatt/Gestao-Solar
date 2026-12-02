@@ -228,6 +228,7 @@ async def enviar_teste(corpo: TesteIn, gestor: User = Depends(EXIGE_WHATSAPP)) -
             template=corpo.template,
             parametros=corpo.parametros,
             origem=f"painel:{gestor.apelido}",
+            evento_em=datetime.now(UTC),                   # o teste é o próprio evento: o clique de agora
         )
     except gateway.GatewayIndisponivel as exc:
         raise _erro(exc) from exc

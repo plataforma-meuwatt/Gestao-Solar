@@ -67,7 +67,7 @@ def mundo(db, monkeypatch):
         saidas["whatsapp"].append(k)
         return {"ok": True, "wamid": f"wamid-{len(saidas['whatsapp'])}"}
 
-    async def _push(tokens, titulo, corpo, dados=None):
+    async def _push(tokens, titulo, corpo, dados=None, *, evento_em):
         saidas["push"].append({"titulo": titulo, "corpo": corpo, "dados": dados})
         return push.Resultado(enviados=len(tokens))
 
@@ -348,14 +348,15 @@ async def test_fora_da_janela_vai_pelo_push_e_sem_aparelho_espera_a_proxima_mens
 
 
 async def test_o_que_esperou_sai_na_proxima_mensagem_e_o_vencido_e_contado(mundo):
+    # a trava de horário (o dono, 02/12/2026): o aviso de mais de 1 h não sai; o de 2 h vence, o de 30 min sai
     db, renan, s = mundo["db"], mundo["renan"], mundo["saidas"]
     regra = auto.criar(db, renan, nome="A", gatilho={"tipo": "horario", "hora": "11:30"},
                        acao={"tipo": "mensagem", "texto": "x"}, agora=T0)
     agora = datetime.now(UTC)
     db.add_all([AutomacaoDisparo(automacao_id=regra.id, user_id=renan.id, evento="disparo", chave="k1", texto="velho",
-                                 status="adiada", em=agora - timedelta(hours=30)),
+                                 status="adiada", em=agora - timedelta(hours=2)),
                 AutomacaoDisparo(automacao_id=regra.id, user_id=renan.id, evento="disparo", chave="k2", texto="novo",
-                                 status="adiada", em=agora - timedelta(hours=2))])
+                                 status="adiada", em=agora - timedelta(minutes=30))])
     db.commit()
     assert await auto.entregar_adiadas(db, renan) == 1
     texto = s["whatsapp"][0]["texto"]

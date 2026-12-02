@@ -293,10 +293,15 @@ async def test_parada_e_o_que_a_matriz_do_meuwatt_diz():
     await diagnostico.diagnosticar(mw, u, pereiras, agora=datetime(2026, 11, 23, 20, 10, tzinfo=UTC))
     assert mw.pedidos == [29036, 29037, 29037]           # a aberta é conferida a cada volta (a duração entra)
 
-    # O mesmo 27 com o relé do skid sem medir energia passando: o disjuntor abriu, e o aviso sai como antes.
-    aberto = _Matriz({29036: R1, 29037: R8}, [gerando[0], _lido("UFV 02", "TR-02", 9, pot=0.0)], vinte_e_sete)
+    # O mesmo 27 com o relé do skid sem medir energia passando e o outro skid GERANDO (sol na usina): o disjuntor
+    # abriu, e o aviso sai como antes.
+    aberto = _Matriz({29036: R1, 29037: R8}, [_lido("UFV 01", "TR-01", 11, pot=300.0), _lido("UFV 02", "TR-02", 9, pot=0.0)],
+                     vinte_e_sete)
     desarmado, = await diagnostico.diagnosticar(aberto, u, pereiras, agora=datetime(2026, 11, 23, 20, tzinfo=UTC))
     assert desarmado.codigo == "27" and desarmado.titulo == "skid DESARMADO agora" and desarmado.skids == ["TR-02"]
+    # Fim de tarde (o outro skid em 13 kW, que um relé fechado lê até de noite): sem sol na usina, o zero não prova nada
+    tarde = _Matriz({29036: R1, 29037: R8}, [gerando[0], _lido("UFV 02", "TR-02", 9, pot=0.0)], vinte_e_sete)
+    assert await diagnostico.diagnosticar(tarde, u, pereiras, agora=datetime(2026, 11, 23, 20, tzinfo=UTC)) == []
 
     # Parada de verdade (R4): o aviso sai, com o veredito da matriz na prova.
     real = [_linha(300, "TR-02", None, "16:00", None)]

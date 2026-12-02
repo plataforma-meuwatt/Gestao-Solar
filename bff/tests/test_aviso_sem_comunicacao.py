@@ -109,7 +109,7 @@ def cenario(db, pessoa, monkeypatch):
     monkeypatch.setattr(avisos.vinculos, "cliente_meuwatt", lambda db_, uid: mw)
     enviados = []
 
-    async def _enviar(tokens, titulo, corpo, dados=None):
+    async def _enviar(tokens, titulo, corpo, dados=None, *, evento_em):
         enviados.append((titulo, corpo, dados))
         return type("R", (), {"enviados": len(tokens), "erros": [], "invalidos": []})()
 

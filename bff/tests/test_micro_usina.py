@@ -74,7 +74,9 @@ def cenario(db, usinas):
 def _alerta(**kw):
     base = {"id": 12, "key": "micro:12", "active": True, "kind": "offline", "kind_label": "Sem comunicação",
             "plant_id": 7, "plant_name": "UFV Sitio", "station_name": "UFV Sitio Canadian",
-            "provider": "canadian", "started_at": "2026-09-28T17:20:00Z"}
+            # parou há 10 min: a trava de horário só deixa sair o evento de menos de 1 h
+            "provider": "canadian",
+            "started_at": (datetime.now(UTC) - timedelta(minutes=10)).isoformat().replace("+00:00", "Z")}
     base.update(kw)
     return base
 
@@ -120,7 +122,7 @@ async def test_o_motor_entrega_uma_vez_por_episodio(db, ponte, cenario, monkeypa
     _, cliente = cenario
     enviados = []
 
-    async def fake(*, telefone, template, parametros, origem=None):
+    async def fake(*, telefone, template, parametros, origem=None, evento_em=None):
         enviados.append((telefone, template, parametros))
         return {"ok": True, "wamid": f"w{len(enviados)}", "status": "enviada", "erro": None}
 

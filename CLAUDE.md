@@ -1257,6 +1257,16 @@ do dia se aconteceu junto dela (`JANELA_TRIP_DIA`), "desarmado agora" só com o 
 que uma leitura fresca desmente não sai (`Achado.contradito`), um aviso por evento e nada do que voltou há mais de 30 min
 (`avisos.VOLTA_RECENTE`, `um_por_evento`). Prova: `tests/test_nunca_dado_velho.py`, o dia 02/12 volta a volta.
 
+**A trava de horário** (o dono, 02/12/2026, depois de três "skid DESARMADO agora" às 18:56 com os trips da manhã: "toda
+mensagem da IA passará por um filtro de horário, o gestão pede: qual horário do evento, se for superior a 1 hr não será
+entregue"; `services/trava_de_horario.py`, lição 3 do livro do bot, com o fluxograma): toda mensagem que o sistema manda
+SOZINHO leva a hora do EVENTO (`evento_em`) e, sem ela ou com mais de 1 h, não sai. Duas camadas: quem monta o aviso
+pula o velho (`barrados`), e os envios recusam de novo: `push.enviar` e `whatsapp.enviar_template` EXIGEM `evento_em`;
+`whatsapp.enviar_conteudo` exige quando a `origem` é de aviso (`trava_de_horario.PROATIVAS`). Aviso novo passa a hora do
+evento; origem nova de aviso entra em `PROATIVAS` (`tests/test_trava_de_horario.py` varre o código e reprova). A resposta
+ao que a pessoa perguntou não passa pela trava. O aviso que esperava a próxima mensagem da pessoa (automações) vence em
+1 h, não mais em 24 h. E "skid DESARMADO agora" só com sol na usina: outro skid medindo energia agora.
+
 **Strings que a equipe já conhece** (dono, 25/11/2026: "o inversor 13 possui uma string a menos … a resposta da
 diferença de geração entre inversores seria a mesma, porém ele ia dizer que falta uma string e, se tivesse, geraria X e
 estaria ok"): o «já sei» da string é o MESMO X da tela Leituras do meuWatt (`PUT /readings/marks` com `equipment`

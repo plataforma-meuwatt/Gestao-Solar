@@ -74,11 +74,12 @@ def avisar(u: User, texto: str) -> None:
     import threading
 
     from app.clients import whatsapp
-    telefone = u.telefone
+    telefone, agora = u.telefone, datetime.now(UTC)      # o código errado é o evento: acabou de acontecer
 
     def _manda() -> None:
         try:
-            asyncio.run(whatsapp.enviar_conteudo(telefone=telefone, tipo="text", texto=texto, origem="seguranca"))
+            asyncio.run(whatsapp.enviar_conteudo(telefone=telefone, tipo="text", texto=texto, origem="seguranca",
+                                                 evento_em=agora))
         except Exception:                                  # noqa: BLE001 — o aviso é de cortesia; o registro fica
             pass
     threading.Thread(target=_manda, daemon=True).start()

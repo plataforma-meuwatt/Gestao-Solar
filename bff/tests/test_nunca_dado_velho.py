@@ -176,7 +176,9 @@ async def test_desarmado_agora_so_com_a_leitura_fresca_do_rele_sem_energia(varre
     assert await varredura.rodar() == []
     varredura.mw.reles = [_rele(2, "SKID-02", 272.0, agora - timedelta(minutes=2))]     # gerando agora
     assert await varredura.rodar() == []
-    varredura.mw.reles = [_rele(2, "SKID-02", 0.0, agora - timedelta(minutes=2))]       # sem energia, lido agora
+    # sem energia, lido agora, com o Skid 1 gerando (sol na usina: de noite o zero de todos não prova nada)
+    varredura.mw.reles = [_rele(1, "SKID-01", 272.0, agora - timedelta(minutes=2)),
+                          _rele(2, "SKID-02", 0.0, agora - timedelta(minutes=2))]
     [texto] = await varredura.rodar()
     assert "skid DESARMADO agora" in texto
     assert (f"🕒 Aconteceu: trip 86 às {diagnostico._h(trip)}, sem limpar; o relé leu às "
@@ -282,7 +284,8 @@ async def test_o_rele_lendo_zero_com_os_inversores_do_skid_gerando_nao_e_desarma
     agora = datetime.now(UTC)
     varredura.mw.trips = {2: [{"timestamp": _z(agora - timedelta(hours=3, minutes=25)), "trip_code": "51-2",
                                "event": "TRIPPED"}]}
-    varredura.mw.reles = [_rele(2, "SKID-02", 0.0, agora - timedelta(minutes=3))]
+    varredura.mw.reles = [_rele(1, "SKID-01", 100.0, agora - timedelta(minutes=3)),     # o Skid 1 gera: há sol
+                          _rele(2, "SKID-02", 0.0, agora - timedelta(minutes=3))]
     varredura.mw.monitoramento_atual = _monitor(agora, {f"Inv 2{i}": ("SKID-02", 16.4) for i in range(1, 5)})
     assert await varredura.rodar() == []
     achados = await diagnostico.diagnosticar(varredura.mw, {"slug": "porto-ferreira", "nome": "Porto Ferreira"}, [])

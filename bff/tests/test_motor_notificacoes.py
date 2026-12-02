@@ -21,6 +21,7 @@ EVENTO = motor.Evento(
     plant_link_id=0,  # trocado pelo fixture
     chave="parada:teste:1",
     parametros=["Porto Ferreira", "Inversor 3", "14:12"],
+    evento_em=datetime.now(UTC),            # a trava de horário: o evento é de agora
 )
 
 
@@ -60,7 +61,7 @@ def envio_falso(monkeypatch):
     """Guarda o que teria sido enviado, e responde como o gateway responde."""
     enviados: list[dict] = []
 
-    async def fake(*, telefone, template, parametros, origem=None):
+    async def fake(*, telefone, template, parametros, origem=None, evento_em=None):
         enviados.append(
             {"telefone": telefone, "template": template, "parametros": parametros, "origem": origem}
         )
@@ -78,6 +79,7 @@ def _coletor_fixo(usina_id: int):
                 plant_link_id=usina_id,
                 chave=EVENTO.chave,
                 parametros=EVENTO.parametros,
+                evento_em=datetime.now(UTC),
             )
         ]
 
@@ -154,7 +156,7 @@ async def test_falha_da_meta_vira_linha_no_log(db, cenario, monkeypatch):
     usina, _, _ = cenario
     monkeypatch.setitem(motor.COLETORES, "parada", _coletor_fixo(usina.id))
 
-    async def recusa(*, telefone, template, parametros, origem=None):
+    async def recusa(*, telefone, template, parametros, origem=None, evento_em=None):
         return {"ok": False, "wamid": None, "status": "falhou", "erro": "131047: fora da janela"}
 
     monkeypatch.setattr(motor.gateway, "enviar_template", recusa)

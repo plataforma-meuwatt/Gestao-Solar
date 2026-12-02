@@ -6,6 +6,8 @@ TermoVision espera 5 s); o resto roda depois.
 """
 import logging
 
+from datetime import UTC, datetime
+
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
@@ -42,7 +44,9 @@ async def _repassar(token: str) -> None:
         db.commit()
         telefone = p.telefone
     try:
-        await whatsapp.enviar_conteudo(telefone=telefone, tipo="text", texto=texto, origem="termovision")
+        # o TermoVision chama a rota do aviso quando a etapa muda: o evento é agora (a releitura é deste instante)
+        await whatsapp.enviar_conteudo(telefone=telefone, tipo="text", texto=texto, origem="termovision",
+                                       evento_em=datetime.now(UTC))
     except Exception:                                      # noqa: BLE001 — fora da janela de 24 h a Meta recusa
         log.warning("termovision_aviso: a mensagem de %s… não saiu", token[:8], exc_info=True)
 

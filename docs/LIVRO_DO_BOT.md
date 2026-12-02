@@ -69,3 +69,58 @@ causa nova que os trips seguintes montavam (o de 01/12 19:12 ainda gerava aviso 
 (`reles`, `lido_em`).
 **Teste:** `bff/tests/test_nunca_dado_velho.py` (o dia 02/12 de Porto Ferreira, volta a volta) e
 `bff/tests/test_fonte_do_bot.py`.
+
+## Lição 3 · Mensagem do passado não sai: a trava de horário (02/12/2026)
+
+> "Mandou mensagem novamente do passado, eu PEDI que isso NUNCA mais aconteça, instale trava de mensagens, toda
+> mensagem da IA passará por um filtro de horário, o gestão pede: qual horário do evento, se for superior a 1 hr não
+> será entregue. Quero que esse esquema seja modelo em um fluxograma de funcionamento do sistema." (Renan)
+
+**O caso.** Porto Ferreira, 02/12 18:56 e 19:08: três "skid DESARMADO agora" (SKID-02, 03 e 05), com os trips 51-2
+das 09:54, 09:29 e 09:32. No pôr do sol os relés foram a zero, e a regra 3 leu o zero da noite como disjuntor aberto;
+o próprio aviso trazia "Helper agora: … Standby - no light". A lição 2 exigia a leitura fresca do relé sem energia, e
+de noite ela é fresca e é zero.
+
+**O que o sistema faz.**
+- Toda mensagem que o sistema manda SOZINHO diz a hora do EVENTO que conta: o trip, o começo da parada, a última
+  leitura do relé mudo, o comando do tracker, a hora em que a automação leu. Sem a hora, ou com o evento há mais de
+  1 h, ela NÃO sai, e o log da API diz o que segurou e por quê ("trava de horário: … NÃO saiu (evento de 09:54, há
+  542 min)"). Vale para o aviso de parada, o diagnóstico, o tracker, o sem comunicação, as automações (também o aviso
+  que esperava a próxima mensagem da pessoa), o TermoVision, o aviso de segurança e os modelos da Meta.
+- Duas camadas: quem monta o aviso pula o velho (conta em `barrados`), e os três envios (`push.enviar`,
+  `whatsapp.enviar_template` e `whatsapp.enviar_conteudo` com uma origem de aviso) recusam de novo. O push e o modelo
+  da Meta não aceitam chamada sem a hora; um teste varre o código e reprova o aviso que não a passa.
+- A resposta a uma pergunta da pessoa não passa pela trava: ela pediu (o que aconteceu de manhã é uma resposta
+  certa à tarde), e a resposta diz a hora do acontecimento e a fonte (lição 2).
+- "Skid DESARMADO agora" só com SOL na usina: outro skid medindo energia agora (acima de 50 kW). De noite o zero de
+  todos não prova nada. O trip da madrugada aparece de manhã pela regra 1 (o skid que não ligou, com o trip das 12 h
+  antes), com a hora da parada.
+- Ao nascer do sol, a usina muda desde a véspera ainda avisa: o evento do "sem comunicação" é a 1ª volta do dia que a
+  viu com sol, não o último dado da noite.
+
+**O fluxo de toda mensagem do sistema:**
+
+```mermaid
+flowchart TD
+    A["Algo aconteceu numa usina<br/>meuWatt · meuPlano · meuGuarda · helper · automação"] --> B{"A pessoa pediu?"}
+    B -- "sim: ela perguntou" --> R["Resposta da conversa<br/>com a fonte, a hora da leitura e a hora do acontecimento (lição 2)"]
+    B -- "não: o sistema fala primeiro" --> C["O aviso diz a hora do EVENTO<br/>trip · começo da parada · última leitura · comando"]
+    C --> D{"Tem a hora do evento?"}
+    D -- não --> X1["NÃO SAI · sem a hora do evento"]
+    D -- sim --> E{"O evento foi há mais de 1 h?"}
+    E -- sim --> X2["NÃO SAI · evento de HH:MM, há N min"]
+    E -- não --> F{"Uma leitura de agora desmente?<br/>o skid gerando, o inversor entregando"}
+    F -- sim --> X3["NÃO SAI · desmentido (lição 2)"]
+    F -- não --> G{"Esse evento já foi avisado?"}
+    G -- sim --> X4["NÃO SAI · um aviso por evento"]
+    G -- não --> H["A mensagem: 🕒 Aconteceu · o que fazer · Fonte e hora da leitura"]
+    H --> I{"2ª trava, no envio<br/>push · modelo da Meta · WhatsApp"}
+    I -- "mais de 1 h ou sem hora" --> X5["NÃO SAI"]
+    I -- "até 1 h" --> J["ENTREGUE"]
+```
+
+**Regra:** `services/trava_de_horario.py` (`LIMITE`, `PROATIVAS`), o `evento_em` de cada aviso
+(`Achado.evento_em`, `AvisoDeParada`, `AvisoDeTracker`, `AvisoSemComunicacao`, `motor.Evento`), os três envios e a
+regra 3 do `diagnostico.py` (`com_sol`).
+**Teste:** `bff/tests/test_trava_de_horario.py` (o pôr do sol de 02/12 e as duas camadas; tirar a trava de qualquer
+ponto reprova um teste).

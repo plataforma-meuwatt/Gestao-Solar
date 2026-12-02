@@ -19,6 +19,7 @@ chama consulta. A separação é proposital: um único ponto decide quem recebe
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -37,6 +38,8 @@ class Resultado:
     invalidos: list[str] = field(default_factory=list)
     #: Falhas que NÃO são token morto — rede, cota, erro do serviço. Não apagar nada.
     erros: list[str] = field(default_factory=list)
+    #: A trava de horário segurou a mensagem (`services/trava_de_horario.py`): o porquê. Nada foi enviado.
+    barrada: str | None = None
 
 
 def _lotes(itens: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -48,13 +51,23 @@ async def enviar(
     titulo: str,
     corpo: str,
     dados: dict[str, Any] | None = None,
+    *,
+    evento_em: datetime | str | None,
 ) -> Resultado:
     """Entrega a mesma mensagem a vários aparelhos.
 
     `dados` viaja junto e chega ao app mesmo com ele fechado — é por ali que o toque
     na notificação sabe qual usina abrir.
+
+    `evento_em` (obrigatório: todo push é aviso) é a hora do EVENTO que a mensagem conta. Sem ela, ou com mais de
+    1 h, não sai (`trava_de_horario`, o dono em 02/12/2026: "se for superior a 1 hr não será entregue").
     """
+    from app.services import trava_de_horario
+
     resultado = Resultado()
+    if m := trava_de_horario.barrada(evento_em, "push", titulo):
+        resultado.barrada = m
+        return resultado
     tokens = [t for t in dict.fromkeys(tokens) if t]  # sem repetição, sem vazio
     if not tokens:
         return resultado

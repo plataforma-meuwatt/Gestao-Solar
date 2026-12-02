@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models.permissao import AvisoEnviado, Dispositivo
-from app.services import avisos, push
+from app.services import avisos, push, trava_de_horario
 
 router = APIRouter(prefix="/api/v1/interno", tags=["interno · avisos"])
 
@@ -42,6 +42,8 @@ class DisparoOut(BaseModel):
     dispositivos_removidos: int = 0
     #: Sem ninguém com permissão, ou sem aparelho registrado.
     sem_destino: int = 0
+    #: Segurados pela trava de horário (`services/trava_de_horario.py`): o evento passou de 1 h, ou não tem hora.
+    barrados: int = 0
     erros: list[str] = []
 
 
@@ -98,6 +100,10 @@ async def _paradas(db: Session, simular: bool, saida: DisparoOut, imediatas: fro
 
     novos = [c for c in candidatos if (c.usuario.id, c.chave) not in ja_enviados]
     saida.repetidos = len(candidatos) - len(novos)
+    # A trava de horário: parada que começou há mais de 1 h (ou sem a hora) não vira notícia agora.
+    velhas = [c for c in novos if trava_de_horario.barrada(c.evento_em, "aviso de parada", c.usuario.apelido)]
+    saida.barrados += len(velhas)
+    novos = [c for c in novos if c not in velhas]
     if not novos:
         return
 
@@ -136,7 +142,8 @@ async def _paradas(db: Session, simular: bool, saida: DisparoOut, imediatas: fro
             saida.enviados += 1
             continue
 
-        resultado = await push.enviar(tokens, titulo, corpo, dados)
+        resultado = await push.enviar(tokens, titulo, corpo, dados,
+                                      evento_em=max(trava_de_horario.instante(a.evento_em) for a in grupo))
         saida.enviados += resultado.enviados
         saida.erros.extend(resultado.erros)
         mortos.update(resultado.invalidos)
@@ -167,6 +174,9 @@ async def _sem_comunicacao(db: Session, simular: bool, saida: DisparoOut) -> Non
     novos = [c for c in candidatos if (c.usuario.id, c.chave) not in ja]
     saida.repetidos += len(candidatos) - len(novos)
     for aviso in novos:
+        if trava_de_horario.barrada(aviso.evento_em, "aviso sem comunicação", aviso.usuario.apelido):
+            saida.barrados += 1
+            continue
         tokens = avisos.tokens_do_usuario(db, aviso.usuario)
         if not tokens:
             saida.sem_destino += 1                       # sem aparelho: avisa quando ele registrar
@@ -174,7 +184,7 @@ async def _sem_comunicacao(db: Session, simular: bool, saida: DisparoOut) -> Non
         if simular:
             saida.enviados += 1
             continue
-        resultado = await push.enviar(tokens, *avisos.texto_sem_comunicacao(aviso))
+        resultado = await push.enviar(tokens, *avisos.texto_sem_comunicacao(aviso), evento_em=aviso.evento_em)
         saida.enviados += resultado.enviados
         saida.erros.extend(resultado.erros)
         db.add(AvisoEnviado(user_id=aviso.usuario.id, chave=aviso.chave))
@@ -197,6 +207,9 @@ async def _trackers(db: Session, simular: bool, saida: DisparoOut) -> None:
     novos = [c for c in candidatos if (c.usuario.id, c.chave) not in ja]
     saida.repetidos += len(candidatos) - len(novos)
     for aviso in novos:
+        if trava_de_horario.barrada(aviso.evento_em, "aviso de tracker", aviso.usuario.apelido):
+            saida.barrados += 1
+            continue
         tokens = avisos.tokens_do_usuario(db, aviso.usuario)
         if not tokens:
             saida.sem_destino += 1
@@ -205,7 +218,8 @@ async def _trackers(db: Session, simular: bool, saida: DisparoOut) -> None:
             saida.enviados += 1
             continue
         resultado = await push.enviar(tokens, aviso.titulo, aviso.corpo,
-                                      {"tipo": avisos.SUBCATEGORIA_TRACKER, "usina_id": aviso.usina.id})
+                                      {"tipo": avisos.SUBCATEGORIA_TRACKER, "usina_id": aviso.usina.id},
+                                      evento_em=aviso.evento_em)
         saida.enviados += resultado.enviados
         saida.erros.extend(resultado.erros)
         db.add(AvisoEnviado(user_id=aviso.usuario.id, chave=aviso.chave))
@@ -230,6 +244,11 @@ async def _diagnosticos(db: Session, simular: bool, saida: DisparoOut) -> None:
     saida.candidatos += len(candidatos)
     for c in candidatos:
         a, pessoa = c.achado, c.usuario
+        # A trava de horário (o dono, 02/12/2026 18:56: três "skid DESARMADO agora" com os trips das 09:29–09:54):
+        # o achado diz a hora do EVENTO (o trip, o começo da parada, a última leitura do relé mudo); mais de 1 h, não sai.
+        if trava_de_horario.barrada(a.evento_em, f"diagnóstico {a.usina} · {', '.join(a.skids)}", pessoa.apelido):
+            saida.barrados += 1
+            continue
         tokens = avisos.tokens_do_usuario(db, pessoa)
         zap = avisos.na_janela_do_whatsapp(db, pessoa)
         if not tokens and not zap:
@@ -240,7 +259,8 @@ async def _diagnosticos(db: Session, simular: bool, saida: DisparoOut) -> None:
             continue
         if tokens:
             titulo, corpo = a.push()
-            resultado = await push.enviar(tokens, titulo, corpo, {"tipo": "diagnostico", "usina_id": c.usina.id})
+            resultado = await push.enviar(tokens, titulo, corpo, {"tipo": "diagnostico", "usina_id": c.usina.id},
+                                          evento_em=a.evento_em)
             saida.enviados += resultado.enviados
             saida.erros.extend(resultado.erros)
             for token in resultado.invalidos:
@@ -249,7 +269,7 @@ async def _diagnosticos(db: Session, simular: bool, saida: DisparoOut) -> None:
         if zap:
             try:
                 r = await whatsapp.enviar_conteudo(telefone=pessoa.telefone, tipo="text", texto=a.texto(),
-                                                   origem="diagnostico")
+                                                   origem="diagnostico", evento_em=a.evento_em)
                 erro = None if r.get("ok") else str(r.get("erro") or r.get("error") or r)[:500]
             except whatsapp.GatewayIndisponivel as exc:
                 erro = str(exc)[:500]

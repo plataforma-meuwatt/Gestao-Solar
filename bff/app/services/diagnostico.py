@@ -111,6 +111,15 @@ class Achado:
     #: parado) ou só estes inversores parados (os outros do skid gerando é o normal: o relé medindo não desmente).
     todo_o_skid: bool = False
     inversores: list[str] = field(default_factory=list)
+    #: Quando o estado sem começo (relé mudo, fase zerada) passou a valer: a última leitura válida do relé mudo, a
+    #: leitura que viu a fase zerada. Junto com `desde`, é a hora do EVENTO da trava de horário.
+    observado_em: datetime | None = None
+
+    @property
+    def evento_em(self) -> datetime | None:
+        """A hora do EVENTO que o aviso conta (o trip, o começo da parada, ou quando o estado sem começo passou a
+        valer), para a trava de horário (`services/trava_de_horario.py`): sem ela, ou com mais de 1 h, o aviso não sai."""
+        return self.desde or self.observado_em
 
     @property
     def chave(self) -> str:
@@ -598,6 +607,11 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
 
     # ── regra 3, 4 e 5: o estado dos relés agora ────────────────────────────────────────────────────────────────
     ja = {s for a in achados for s in a.skids if a.resolvido_em is None}
+    # Os skids que medem energia passando AGORA (a trava, no fim, e a regra 3).
+    gera: dict[str, float] = {}
+    for r in protecao:
+        if r.get("transformer_name") and (kw := _kw(r, agora)) is not None and kw > GERANDO_KW:
+            gera[r["transformer_name"]] = max(kw, gera.get(r["transformer_name"], 0))
     for r, hist in zip(protecao, historicos):
         skid = r.get("transformer_name") or r.get("name")
         lido = {x.get("key"): x for x in r.get("readings") or []}
@@ -606,8 +620,15 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
         # sozinha, é dado velho (o 51-2 das 09:54 do Skid 2 de Porto Ferreira, 02/12, seguia "disparado" com o skid
         # gerando). Sem leitura de agora, quem avisa é o relé sem comunicação.
         sem_fluxo = pot is not None and pot <= FLUXO_KW
+        # E só com SOL na usina: outro skid medindo energia agora. De noite (ou com a usina inteira sem fluxo) o zero
+        # do relé é o de sempre e não prova disjuntor aberto (Porto Ferreira, 02/12/2026 18:56: no pôr do sol os relés
+        # foram a 0 e os 51-2 das 09:29–09:54, sem a linha de limpeza, viraram três "skid DESARMADO agora", com o
+        # helper lendo os inversores em "Standby - no light"). O trip de madrugada aparece de manhã pela regra 1 (o
+        # skid que não ligou, com o trip das 12 h antes).
+        com_sol = any(s != skid for s in gera)
         for e in _ativos(hist):
-            if e["item"] is None or skid in ja or not sem_fluxo or agora - e["quando"] > timedelta(days=2):
+            if (e["item"] is None or skid in ja or not sem_fluxo or not com_sol
+                    or agora - e["quando"] > timedelta(days=2)):
                 continue
             i = e["item"]
             leu = ultima_leitura(r)
@@ -638,7 +659,7 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                 achados.append(Achado(i.codigo, f"{nome} sem comunicação", i.gravidade, usina["nome"], [skid], None,
                                       None, i.o_que_e, [f"Sem leitura válida no meuWatt desde {_h(ultima)}." if ultima
                                                         else "Sem leitura válida no meuWatt nas últimas 48 h."],
-                                      list(i.fazer), conhecido=_sabido(comm, pode)))
+                                      list(i.fazer), conhecido=_sabido(comm, pode), observado_em=ultima))
         for f in "abc":                                 # zerada com o skid gerando = a MEDIÇÃO, não a rede
             fase = lido.get(f"voltage_{f}") or {}
             if fase.get("status") != "zeroed" or not isinstance(pot, (int, float)) or pot <= GERANDO_KW:
@@ -649,12 +670,9 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                                   None, None, i.causas[0],
                                   [f"Tensões {' / '.join(_n(x) + ' V' if isinstance(x, (int, float)) else '—' for x in v)}"
                                    f" com o skid gerando {_n(pot)} kW."],
-                                  list(i.fazer), conhecido=_sabido(fase, pode), parte=f.upper()))
+                                  list(i.fazer), conhecido=_sabido(fase, pode), parte=f.upper(),
+                                  observado_em=ultima_leitura(r)))
     # ── TRAVA: o que diz "parado" e uma leitura de agora desmente não é aviso ──────────────────────────────────────
-    gera: dict[str, float] = {}
-    for r in protecao:
-        if r.get("transformer_name") and (kw := _kw(r, agora)) is not None and kw > GERANDO_KW:
-            gera[r["transformer_name"]] = max(kw, gera.get(r["transformer_name"], 0))
     vivos = await _inversores_gerando(mw, usina["slug"], agora) if any(
         a.resolvido_em is None and a.codigo not in _DIZEM_PARADO for a in achados) else {}
     for a in achados:

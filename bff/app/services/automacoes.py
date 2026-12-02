@@ -14,7 +14,8 @@ banco (`rodando_ate`), avaliada e solta com a próxima hora em que acorda. O que
   que está cega (uma vez por episódio) e, quando volta, que voltou a ler; "voltou ao normal" só depois de 10 min
   seguidos dentro do limite. Toda saída vira linha em `gs_automacao_disparos`, inclusive em ensaio.
 * **Entrega da Fase 1: ao próprio dono.** WhatsApp em texto só dentro da janela de 24 h (aberta pela última mensagem
-  DELE: o aviso automático não abre janela); push do aplicativo; senão o aviso espera a próxima mensagem dele (24 h).
+  DELE: o aviso automático não abre janela); push do aplicativo; senão o aviso espera a próxima mensagem dele, até
+  a trava de horário (1 h desde o evento, `services/trava_de_horario.py`).
 """
 
 from __future__ import annotations
@@ -54,8 +55,6 @@ CADENCIA_S = {"tensao_rele": 60, "temperatura_trafo": 120, "usina_parada": 120, 
 MAX_LEITURAS_POR_VOLTA = 40
 MAX_REGRAS = 30
 IA_POR_DIA = 20
-#: O aviso que esperou a próxima mensagem da pessoa vale até aqui.
-ADIADA_VALE = timedelta(hours=24)
 #: A Meta aceita texto livre até 24 h depois da última mensagem DA PESSOA (a mesma folga de `avisos`).
 JANELA = timedelta(hours=23, minutes=50)
 #: Abaixo disto a fase está sem tensão: o PISO que o próprio meuWatt usa para julgar a fase zerada (readings/service).
@@ -1189,7 +1188,7 @@ async def _entregar(db: Session, regra: Automacao, dono: User, d: AutomacaoDispa
     canais = list((regra.entrega or {}).get("canais") or ["whatsapp", "push"])
     saiu, erros = [], []
     if "whatsapp" in canais and na_janela(db, dono, agora):
-        ok, erro = await _whatsapp(db, regra, dono, d, texto)
+        ok, erro = await _whatsapp(db, regra, dono, d, texto, agora)
         (saiu if ok else erros).append("whatsapp" if ok else erro)
     tokens = avisos.tokens_do_usuario(db, dono)
     if tokens and ("push" in canais or not saiu):
@@ -1197,7 +1196,7 @@ async def _entregar(db: Session, regra: Automacao, dono: User, d: AutomacaoDispa
         corpo = re.sub(r"[_*]", "", texto.split("\n\n_Regra")[0])
         try:
             r = await push.enviar(tokens, titulo[:80], corpo[:300], {"tipo": "automacao", "automacao_id": regra.id,
-                                                                     "disparo_id": d.id})
+                                                                     "disparo_id": d.id}, evento_em=agora)
             if r.invalidos:
                 from app.models.permissao import Dispositivo
                 db.execute(delete(Dispositivo).where(Dispositivo.token.in_(r.invalidos)))
@@ -1210,14 +1209,15 @@ async def _entregar(db: Session, regra: Automacao, dono: User, d: AutomacaoDispa
     if saiu:
         d.status, d.canal, d.entregue_em = "enviada", "+".join(saiu), agora
     elif dono.telefone and not erros:
-        d.status, d.canal = "adiada", "adiado"           # sai na próxima mensagem dele (até 24 h)
+        d.status, d.canal = "adiada", "adiado"           # sai na próxima mensagem dele (até a trava de horário)
     else:
         d.status, d.canal = "falhou", "nenhum"
         d.erro = "; ".join(erros) or "sem celular no Gestão Solar e sem o aplicativo com aviso"
     db.commit()
 
 
-async def _whatsapp(db: Session, regra: Automacao, dono: User, d: AutomacaoDisparo, texto: str) -> tuple[bool, str]:
+async def _whatsapp(db: Session, regra: Automacao, dono: User, d: AutomacaoDisparo, texto: str,
+                    agora: datetime) -> tuple[bool, str]:
     """Texto livre (dentro da janela), em pedaços de 3.900; a linha de envio guarda o id da Meta para o status voltar;
     o aviso entra na conversa (para a resposta dele ter contexto) e no Log do bot (resultado próprio)."""
     from app.clients import whatsapp as gw
@@ -1228,7 +1228,7 @@ async def _whatsapp(db: Session, regra: Automacao, dono: User, d: AutomacaoDispa
     try:
         for i in range(0, len(texto), 3900):
             r = await gw.enviar_conteudo(telefone=dono.telefone, tipo="text", texto=texto[i:i + 3900],
-                                         origem=f"automacao:{regra.id}")
+                                         origem=f"automacao:{regra.id}", evento_em=agora)
             ok = ok and bool((r or {}).get("ok"))
             wamid = wamid or (r or {}).get("wamid")
             erro = erro or str((r or {}).get("erro") or "")
@@ -1248,9 +1248,10 @@ async def _whatsapp(db: Session, regra: Automacao, dono: User, d: AutomacaoDispa
 
 async def entregar_adiadas(db: Session, user: User) -> int:
     """Na próxima mensagem da pessoa (a janela abriu): os avisos que esperaram saem ANTES da resposta, numa mensagem só,
-    e entram na conversa. Os que passaram de 24 h vencem, e a mensagem diz quantos."""
+    e entram na conversa. Os que passaram da trava de horário (1 h desde o evento: o dono, 02/12/2026, "se for superior
+    a 1 hr não será entregue") vencem, e a mensagem diz quantos."""
     from app.clients import whatsapp as gw
-    from app.services import assistente
+    from app.services import assistente, trava_de_horario
 
     agora = _agora()
     esperando = list(db.scalars(select(AutomacaoDisparo).where(AutomacaoDisparo.user_id == user.id,
@@ -1260,7 +1261,7 @@ async def entregar_adiadas(db: Session, user: User) -> int:
         return 0
     validos, vencidos = [], []
     for d in esperando:
-        (validos if agora - _utc(d.em) <= ADIADA_VALE else vencidos).append(d)
+        (vencidos if trava_de_horario.motivo(_utc(d.em), agora) else validos).append(d)
     for d in vencidos:
         d.status = "venceu"
     partes = [f"({_hora(d.em, com_dia=True)}) {d.texto}" for d in validos]
@@ -1268,11 +1269,14 @@ async def entregar_adiadas(db: Session, user: User) -> int:
         partes.append(f"Ficaram {len(vencidos)} aviso{'s' if len(vencidos) > 1 else ''} que venceram sem chegar "
                       f"(o mais antigo de {_hora(vencidos[0].em, com_dia=True)}): veja com «quais regras eu tenho».")
     texto = "📬 Avisos que esperaram você falar comigo:\n\n" + "\n\n".join(partes)
+    if not validos:                                        # só vencidos: diz quantos, sem um evento velho no texto
+        texto = partes[0]
     try:
         ok = True
         for i in range(0, len(texto), 3900):
             r = await gw.enviar_conteudo(telefone=user.telefone, tipo="text", texto=texto[i:i + 3900],
-                                         origem="automacao:adiadas")
+                                         origem="automacao:adiadas",
+                                         evento_em=max((_utc(d.em) for d in validos), default=agora))
             ok = ok and bool((r or {}).get("ok"))
     except Exception:                                      # noqa: BLE001
         ok = False

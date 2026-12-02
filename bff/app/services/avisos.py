@@ -61,6 +61,9 @@ class AvisoDeParada:
     #: A energia que esta parada já custou, medida pelo meuWatt. É ela que decide se o
     #: aviso sai (`PERDA_MINIMA_KWH`) e é ela que diz ao dono o tamanho do problema.
     perda_kwh: float | None = None
+    #: A hora do EVENTO, completa (o `down_since` do inversor, o `started_at` da micro usina), para a trava de
+    #: horário: o `desde` acima é só o HH:MM do texto.
+    evento_em: str | None = None
 
 
 #: Abaixo desta perda, a parada não acorda ninguém.
@@ -331,6 +334,7 @@ async def paradas_por_usuario(db: Session, imediatas: frozenset[str] = frozenset
                         # avisa duas vezes, e uma nova, depois de resolvida, avisa.
                         chave=f"{link.id}:{episodio}",
                         motivo=str(alerta.get("kind_label") or "parada").lower(),
+                        evento_em=alerta.get("started_at"),
                     )
                 )
             for inv in estado.get(link.id, []):
@@ -351,6 +355,7 @@ async def paradas_por_usuario(db: Session, imediatas: frozenset[str] = frozenset
                         causa=causa_em_portugues(inv.get("down_cause")),
                         desde=hora_brt(inv.get("down_since")),
                         perda_kwh=inv.get("perda_kwh"),
+                        evento_em=inv.get("down_since"),
                     )
                 )
     return avisos
@@ -377,6 +382,25 @@ class AvisoSemComunicacao:
     #: depois de o dado voltar, avisa de novo.
     desde: str
     chave: str
+    #: A hora do EVENTO para a trava de horário: a usina ficou muda COM SOL (o último dado, ou a 1ª volta do dia que a
+    #: viu na janela solar, o que vier depois: ao nascer do sol, o último dado é da véspera).
+    evento_em: datetime | None = None
+
+
+#: {usina: (dia, a 1ª volta deste processo que a viu na janela solar)}. ponytail: na memória; depois de um deploy, a
+#: 1ª volta com sol vale como o começo do dia (trocar pelo início da janela solar quando o meuWatt o mandar).
+_ACORDOU: dict[int, tuple[Any, datetime]] = {}
+
+
+def _acordou(usina_id: int, monitoramento: Any, agora: datetime | None = None) -> datetime | None:
+    if not isinstance(monitoramento, dict) or monitoramento.get("in_solar_window") is not True:
+        return None
+    agora = agora or datetime.now(UTC)
+    dia, quando = _ACORDOU.get(usina_id, (None, agora))
+    if dia != hoje_brt():
+        dia, quando = hoje_brt(), agora
+        _ACORDOU[usina_id] = (dia, quando)
+    return quando
 
 
 def sem_dado_desde(monitoramento: Any, agora: datetime | None = None) -> str | None:
@@ -406,6 +430,7 @@ async def sem_comunicacao_por_usuario(db: Session) -> list[AvisoSemComunicacao]:
     alvos = {u.id: u for lista in escopos.values() for u in lista}
     clientes: dict[int, Any] = {}
     desde: dict[int, str] = {}
+    evento: dict[int, datetime | None] = {}
     for link in alvos.values():
         dono = leitor_da_usina.get(link.id)
         if dono is None:
@@ -413,13 +438,17 @@ async def sem_comunicacao_por_usuario(db: Session) -> list[AvisoSemComunicacao]:
         try:
             if dono not in clientes:
                 clientes[dono] = vinculos.cliente_meuwatt(db, dono)
-            quando = sem_dado_desde(await clientes[dono].monitoramento_atual(link.mw_plant_slug))
+            mon = await clientes[dono].monitoramento_atual(link.mw_plant_slug)
+            quando = sem_dado_desde(mon)
         except Exception:  # noqa: BLE001 (meuWatt fora não é usina sem comunicação)
             continue
+        acordou = _acordou(link.id, mon)
         if quando:
             desde[link.id] = quando
+            horas = [t for t in (_instante(quando), acordou) if t]
+            evento[link.id] = max(horas) if horas else None
     return [AvisoSemComunicacao(usuario=p, usina=link, desde=desde[link.id],
-                                chave=f"{link.id}:sem_dado:{desde[link.id]}")
+                                chave=f"{link.id}:sem_dado:{desde[link.id]}", evento_em=evento[link.id])
             for p in pessoas for link in escopos[p.id] if link.id in desde]
 
 
@@ -450,6 +479,8 @@ class AvisoDeTracker:
     #: A volta só sai para quem recebeu o "travou" (ou quando falta classificar): a volta automática de um travamento
     #: que ninguém viu não acorda ninguém.
     depois_de: str | None = None
+    #: A hora do EVENTO para a trava de horário: travou, voltou, ou o comando que não destravou.
+    evento_em: datetime | None = None
 
 
 def _instante(iso: Any) -> datetime | None:
@@ -466,11 +497,11 @@ def _duracao(minutos: Any) -> str:
 
 
 def avisos_de_tracker(usina_id: int, nome: str, incidentes: Any, eventos: Any,
-                      agora: datetime | None = None) -> list[tuple[str, str, str, str | None]]:
-    """(chave, título, corpo, depois_de) dos travamentos de UMA usina, pela leitura do meuWatt
+                      agora: datetime | None = None) -> list[tuple[str, str, str, str | None, datetime | None]]:
+    """(chave, título, corpo, depois_de, hora do evento) dos travamentos de UMA usina, pela leitura do meuWatt
     (`trackers/incidents` e `trackers/events`). Puro."""
     agora = agora or datetime.now(UTC)
-    saida: list[tuple[str, str, str, str | None]] = []
+    saida: list[tuple[str, str, str, str | None, datetime | None]] = []
     lista = incidentes.get("incidents") if isinstance(incidentes, dict) else None
     abertos: list[dict[str, Any]] = []
     for i in lista or []:
@@ -485,7 +516,7 @@ def avisos_de_tracker(usina_id: int, nome: str, incidentes: Any, eventos: Any,
             ang = i.get("angle_start")
             a = f" a {ang:.1f}°".replace(".", ",") if isinstance(ang, (int, float)) else ""
             saida.append((f"{base}:travado", f"{nome} · tracker travado",
-                          f"{rotulo} em falha{a} desde {hora_brt(i.get('started_at'))}.", None))
+                          f"{rotulo} em falha{a} desde {hora_brt(i.get('started_at'))}.", None, inicio))
             continue
         if agora - fim > timedelta(hours=VOLTA_HORAS):
             continue
@@ -501,7 +532,7 @@ def avisos_de_tracker(usina_id: int, nome: str, incidentes: Any, eventos: Any,
         else:                                             # classificado | rocagem
             corpo = f"{rotulo} voltou depois de {dur} travado."
         titulo = f"{nome} · tracker {'voltou' if situacao not in ('automatico', 'helper_manual') else 'destravado'}"
-        saida.append((f"{base}:volta", titulo, corpo, None if situacao == "pendente" else f"{base}:travado"))
+        saida.append((f"{base}:volta", titulo, corpo, None if situacao == "pendente" else f"{base}:travado", fim))
 
     # "Não voltou": o comando do helper não destravou. Só do que AINDA está travado (a volta já conta o resto).
     evs = eventos.get("events") if isinstance(eventos, dict) else None
@@ -517,7 +548,8 @@ def avisos_de_tracker(usina_id: int, nome: str, incidentes: Any, eventos: Any,
         if dele is None:
             continue
         saida.append((f"{usina_id}:tracker_evento:{e['id']}:nao_voltou", f"{nome} · tracker não voltou",
-                      f"{dele.get('label') or 'Tracker'}: o comando do helper não destravou. Agir manualmente.", None))
+                      f"{dele.get('label') or 'Tracker'}: o comando do helper não destravou. Agir manualmente.", None,
+                      quando))
     return saida
 
 
@@ -530,7 +562,7 @@ async def trackers_por_usuario(db: Session) -> list[AvisoDeTracker]:
     alvos = {u.id: u for lista in escopos.values() for u in lista}
     ontem, hoje = (hoje_brt() - timedelta(days=1)).isoformat(), hoje_brt().isoformat()
     clientes: dict[int, Any] = {}
-    da_usina: dict[int, list[tuple[str, str, str, str | None]]] = {}
+    da_usina: dict[int, list[tuple[str, str, str, str | None, datetime | None]]] = {}
     for link in alvos.values():
         dono = leitor_da_usina.get(link.id)
         if dono is None:
@@ -544,8 +576,8 @@ async def trackers_por_usuario(db: Session) -> list[AvisoDeTracker]:
         except Exception:  # noqa: BLE001 (meuWatt fora, ou usina sem tracker: sem aviso)
             continue
         da_usina[link.id] = avisos_de_tracker(link.id, link.nome, incidentes, eventos)
-    return [AvisoDeTracker(usuario=p, usina=link, chave=c, titulo=t, corpo=b, depois_de=d)
-            for p in pessoas for link in escopos[p.id] for c, t, b, d in da_usina.get(link.id, [])]
+    return [AvisoDeTracker(usuario=p, usina=link, chave=c, titulo=t, corpo=b, depois_de=d, evento_em=q)
+            for p in pessoas for link in escopos[p.id] for c, t, b, d, q in da_usina.get(link.id, [])]
 
 
 # ── diagnóstico: a CAUSA do que parou (a matriz de trips) ───────────────────────────────────────────────────────────

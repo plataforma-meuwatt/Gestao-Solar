@@ -31,17 +31,17 @@ def _inc(id_, situacao, inicio, fim=None, **extra):
 def test_a_regua_de_cada_aviso():
     travado = avisos.avisos_de_tracker(6, "Ibitinga", {"travados": 1, "incidents": [_inc(3, "travado", 25)]}, None,
                                        AGORA)
-    [(chave, titulo, corpo, depois)] = travado
+    [(chave, titulo, corpo, depois, _)] = travado
     assert chave == "6:tracker:3:travado" and titulo == "Ibitinga · tracker travado" and depois is None
     assert corpo.startswith("C7·F1 em falha a 53,9° desde ")
 
     ev = {"acao": "reset", "por": "Renan", "enviado_em": _iso(30)}
-    [(c, t, b, d)] = avisos.avisos_de_tracker(6, "Ibitinga", {"incidents": [
+    [(c, t, b, d, _)] = avisos.avisos_de_tracker(6, "Ibitinga", {"incidents": [
         _inc(3, "helper_manual", 100, 20, evento=ev)]}, None, AGORA)
     assert c == "6:tracker:3:volta" and t == "Ibitinga · tracker destravado" and d == "6:tracker:3:travado"
     assert "pelo helper por Renan" in b and "ficou travado 1h20" in b
 
-    [(_, t, b, d)] = avisos.avisos_de_tracker(6, "Ibitinga", {"incidents": [_inc(3, "pendente", 100, 20)]}, None,
+    [(_, t, b, d, _)] = avisos.avisos_de_tracker(6, "Ibitinga", {"incidents": [_inc(3, "pendente", 100, 20)]}, None,
                                               AGORA)
     assert t == "Ibitinga · tracker voltou" and "Falta classificar" in b and d is None   # a pendência sempre avisa
 
@@ -92,7 +92,7 @@ def cenario(db, monkeypatch):
     monkeypatch.setattr(avisos.vinculos, "cliente_meuwatt", lambda db_, uid: mw)
     enviados = []
 
-    async def _enviar(tokens, titulo, corpo, dados=None):
+    async def _enviar(tokens, titulo, corpo, dados=None, *, evento_em):
         enviados.append((titulo, corpo, dados))
         return type("R", (), {"enviados": len(tokens), "erros": [], "invalidos": []})()
 

@@ -38,6 +38,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.clients import whatsapp as gateway
+from app.services import trava_de_horario
 from app.core.datas import hoje as hoje_na_usina, hora_brt
 from app.models.integracao import Produto
 from app.models.notificacao import NotificacaoEnviada
@@ -75,6 +76,9 @@ class Evento:
     chave: str
     #: Os `{{1}}`, `{{2}}`… do template, na ordem.
     parametros: list[str]
+    #: A hora do EVENTO, para a trava de horário (`services/trava_de_horario.py`): sem ela, ou com mais de 1 h, o
+    #: modelo não sai. O resumo de um período fechado e a agenda do dia são o próprio evento: a hora da emissão.
+    evento_em: datetime | str | None = None
 
 
 @dataclass
@@ -86,7 +90,7 @@ class Linha:
     usuario_id: int
     usuario: str
     usina: str
-    situacao: str  # enviada | falhou | repetida | simulada
+    situacao: str  # enviada | falhou | repetida | simulada | barrada (a trava de horário)
     detalhe: str | None = None
 
 
@@ -228,6 +232,7 @@ async def _coletar_parada(db: Session, rel: Relatorio) -> list[Evento]:
                     # depois de voltar, é evento novo e avisa de novo.
                     chave=f"parada:{link.id}:{equipamento}:{desde or ''}",
                     parametros=[link.nome, nome, hora],
+                    evento_em=desde,
                 )
             )
     eventos.extend(await _coletar_parada_micro(db, rel))
@@ -274,6 +279,7 @@ async def _coletar_parada_micro(db: Session, rel: Relatorio) -> list[Evento]:
                     # tem outra chave e avisa de novo.
                     chave=f"parada:{episodio}",
                     parametros=[link.nome, f"{estacao} ({motivo})", hora_brt(alerta.get("started_at"))],
+                    evento_em=alerta.get("started_at"),
                 )
             )
     return eventos
@@ -317,6 +323,7 @@ async def _coletar_manutencao(db: Session, rel: Relatorio, tipo: str) -> list[Ev
                         plant_link_id=link.id,
                         chave=f"os_iniciada:{os_id}",
                         parametros=[link.nome, _data(hoje), str(os_id)],
+                        evento_em=datetime.now(UTC),       # a agenda de hoje: o aviso é a própria emissão
                     )
                 )
             else:
@@ -329,6 +336,7 @@ async def _coletar_manutencao(db: Session, rel: Relatorio, tipo: str) -> list[Ev
                         plant_link_id=link.id,
                         chave=f"os_finalizada:{os_id}",
                         parametros=[link.nome, _data(hoje)],
+                        evento_em=o.get("closed_at"),
                     )
                 )
     return eventos
@@ -386,6 +394,7 @@ async def _coletar_energia(db: Session, rel: Relatorio, tipo: str) -> list[Event
                 plant_link_id=link.id,
                 chave=f"{tipo}:{link.id}:{fim.isoformat()}",
                 parametros=[rotulo, link.nome, _numero(float(total))],
+                evento_em=datetime.now(UTC),               # o resumo de um período FECHADO: o aviso é a emissão
             )
         )
     return eventos
@@ -453,6 +462,10 @@ async def _entregar(db: Session, evento: Evento, rel: Relatorio, *, simular: boo
             )
             continue
 
+        if m := trava_de_horario.barrada(evento.evento_em, f"motor:{evento.tipo}", destino.nome):
+            rel.linhas.append(Linha(evento.tipo, evento.chave, destino.id, destino.nome, nome_usina, "barrada", m))
+            continue
+
         if simular:
             rel.simuladas += 1
             rel.linhas.append(
@@ -482,6 +495,7 @@ async def _entregar(db: Session, evento: Evento, rel: Relatorio, *, simular: boo
                 template=template,
                 parametros=evento.parametros,
                 origem=f"motor:{evento.tipo}",
+                evento_em=evento.evento_em,
             )
             ok = bool(r.get("ok"))
             linha.wamid = r.get("wamid")
