@@ -64,7 +64,7 @@ async def test_as_opcoes_vao_num_formulario_e_o_que_volta_segue_como_pedido(db, 
     forms, perguntas, _ = cenario
     p = _conta(db, "renan", "+5517997377626")
     await assistente.atender(_texto(p, 1, "Quero mudar os centros de custo do 1736"))
-    assert bot_local.enviados[-1] == "Marque no formulário."           # a resposta, e depois o formulário
+    assert bot_local.enviados[-1].split("\n\n_Fonte: ")[0] == "Marque no formulário."           # a resposta, e depois o formulário
     f = forms[0]["formulario"]
     assert (f["opcoes"], f["marcados"], f["titulo"]) == (ESCOLHA["opcoes"], ["Roçagem"], ESCOLHA["titulo"])
     # o de outro envio (token de outro formulário) não vale, e o aberto continua valendo
@@ -103,7 +103,7 @@ async def test_escolha_torta_nao_vira_formulario(db, bot_local, cenario, ruim):
     escolha["valor"] = ruim
     p = _conta(db, "renan", "+5517997377626")
     await assistente.atender(_texto(p, 1, "centros de custo do 1736"))
-    assert forms == [] and bot_local.enviados[-1] == "Marque no formulário."
+    assert forms == [] and bot_local.enviados[-1].split("\n\n_Fonte: ")[0] == "Marque no formulário."
 
 
 UMA = {"titulo": "Classificação do dia 28/10 de Thiago Marquezini", "uma": True,

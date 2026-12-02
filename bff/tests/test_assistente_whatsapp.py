@@ -3,11 +3,19 @@
 O Gestão Solar é o guardião: o número tem de casar com UMA conta daqui, ou não há conversa.
 """
 
+import re
+
 import pytest
 
 from app.models.user import Perfil, User, VinculoProduto
 from app.services import assistente
 from app.services import assistente_geracao as ger
+
+
+def _sem_fonte(texto):
+    """A resposta sem a linha "Fonte" do sistema (`assistente.linha_da_fonte`, testada em `test_fonte_do_bot.py`)."""
+    import re
+    return re.sub(r"\n\n_Fonte: [^\n]*_$", "", texto or "")
 
 
 def _conversa_em_claro(db) -> str:
@@ -347,7 +355,7 @@ async def test_cada_mensagem_vira_uma_linha_no_log_do_bot(db, monkeypatch):
     assert [(r.resultado, r.gs_user_id) for r in linhas] == [("sem_conta", None), ("respondeu", dono.id)]
     assert linhas[1].pergunta == "OS abertas?" and linhas[1].ferramentas == "manutencao"
     # o texto livre do meuPlano fica fora do log (avaliação 28); a pessoa recebeu "*2 OS abertas*"
-    assert linhas[1].resposta == assistente.RESPOSTA_OMITIDA and linhas[1].duracao_ms is not None
+    assert _sem_fonte(linhas[1].resposta) == assistente.RESPOSTA_OMITIDA and linhas[1].duracao_ms is not None
     conversa = db.query(ConversaWhatsapp).one()
     assert conversa.gs_user_id == dono.id and "segredo da outra conta" not in _conversa_em_claro(db)
 
@@ -647,7 +655,8 @@ async def test_criar_a_os_e_concluir_a_outra_vira_dois_sim_em_sequencia(db, bot_
     dono = _conta(db, "dono", "+5517997377626")                 # SEM senha de atuação
     await assistente.atender(_ev(dono, 1, "Crie a OS e a tarefa. A OS 1638 mova para concluída"))
     # A fala da IA em texto, e o resumo numa mensagem só dele, com os botões Sim / Não.
-    assert bot_local.enviados[-2] == "Vou abrir a OS." and bot_local.tipos[-2] == ("text", [])
+    assert _sem_fonte(bot_local.enviados[-2]) == "Vou abrir a OS." and bot_local.tipos[-2] == ("text", [])
+    assert re.search(r"\n\n_Fonte: meuPlano, consultado às \d\d:\d\d_$", bot_local.enviados[-2])
     assert "Abrir a OS" in bot_local.enviados[-1] and bot_local.tipos[-1] == ("botoes", ["Sim", "Não"])
     # O toque no botão chega como mensagem `interactive` com o título e o id ("sim:<código do resumo>").
     from app.services import assistente_helper as h
@@ -1222,7 +1231,7 @@ async def test_a_resposta_ao_pedido_de_senha_fica_fora_do_log(db, bot_local, mon
     await assistente.atender(_ev(dono, 3, "obrigado"))
     linhas = db.query(RegistroBot).order_by(RegistroBot.id).all()
     # o que passou pelo meuPlano fica fora do log, trate ou não de acesso (avaliação 28); o resto fica
-    assert [(r.pergunta, r.resposta) for r in linhas] == [
+    assert [(r.pergunta, _sem_fonte(r.resposta)) for r in linhas] == [
         ("como entro nos SL de Ibitinga?", assistente.RESPOSTA_OMITIDA), ("e as OS abertas?", assistente.RESPOSTA_OMITIDA),
         ("obrigado", "De nada! Qualquer coisa, é só chamar.")]
     assert all(assistente._e_de_credencial(p) for p in (
@@ -3781,9 +3790,12 @@ async def test_a_senha_que_o_meuplano_revelou_some_pelo_valor_e_a_conversa_fica_
     dono = _conta(db, "dono", "+5517997377626")
     await assistente.atender(_ev(dono, 1, p1))
     await assistente.atender(_ev(dono, 2, p2))
-    assert bot_local.enviados == [resposta, "changeme2"]                     # a pessoa recebe inteira
-    assert bot_local.guardados == [assistente.RESPOSTA_OMITIDA, "••••"]
-    assert [r.resposta for r in db.query(RegistroBot).order_by(RegistroBot.id)] == [assistente.RESPOSTA_OMITIDA, "••••"]
+    assert [_sem_fonte(t) for t in bot_local.enviados] == [resposta, "changeme2"]   # a pessoa recebe inteira
+    assert [_sem_fonte(t) for t in bot_local.guardados] == [assistente.RESPOSTA_OMITIDA, "••••"]
+    assert [_sem_fonte(r.resposta) for r in db.query(RegistroBot).order_by(RegistroBot.id)] == [
+        assistente.RESPOSTA_OMITIDA, "••••"]
+    # o 2º turno respondeu de memória da conversa: a linha da fonte diz que nada foi consultado
+    assert bot_local.enviados[1].endswith("_Fonte: nenhuma consulta nesta mensagem._")
     assert "changeme2" not in vistos[-1]                                     # a IA do 2º turno não a recebeu
     conv = db.query(ConversaWhatsapp).one()
     assert "changeme2" not in conv.mensagens and "changeme2" in _conversa_em_claro(db)
@@ -3804,8 +3816,8 @@ async def test_o_pedido_de_senha_fica_fora_do_log_com_ou_sem_a_lista_do_meuplano
         dono = _conta(db, f"dono{n}", f"+551799737762{n}")
         await assistente.atender(_ev(dono, n + 1, p))                    # id novo: o repetido é ignorado
         linha = db.query(RegistroBot).filter_by(gs_user_id=dono.id).one()
-        assert (linha.pergunta, linha.resposta) == (p, assistente.RESPOSTA_OMITIDA)
-        assert bot_local.guardados[-1] == assistente.RESPOSTA_OMITIDA and "3262" in bot_local.enviados[-1]
+        assert (linha.pergunta, _sem_fonte(linha.resposta)) == (p, assistente.RESPOSTA_OMITIDA)
+        assert _sem_fonte(bot_local.guardados[-1]) == assistente.RESPOSTA_OMITIDA and "3262" in bot_local.enviados[-1]
 
 
 async def test_a_senha_mandada_gravar_some_tambem_do_que_veio_antes_quando_a_proposta_nasce(db, bot_local, monkeypatch):
@@ -3985,7 +3997,7 @@ async def test_o_assunto_vem_da_pergunta_da_ia_ao_meuplano_ou_da_pessoa(db, bot_
     await assistente.atender(_ev(dono, 2, p2))
     linhas = db.query(RegistroBot).order_by(RegistroBot.id).all()
     assert linhas[0].pergunta == "anota pro SmartLogger 2 de Pereiras:\n••••"
-    assert (linhas[1].pergunta, linhas[1].resposta) == (p2, assistente.RESPOSTA_OMITIDA)
+    assert (linhas[1].pergunta, _sem_fonte(linhas[1].resposta)) == (p2, assistente.RESPOSTA_OMITIDA)
 
 
 async def test_a_senha_revelada_no_proximo_passo_some_e_o_texto_dele_fica_fora(db, bot_local, monkeypatch):
@@ -4112,8 +4124,8 @@ async def test_o_texto_livre_do_meuplano_fica_fora_do_log_sem_depender_de_palavr
         await assistente.atender(_ev(dono, 100 + n, pergunta))
         log = db.query(RegistroBot).order_by(RegistroBot.id.desc()).first()
         assert segredo in bot_local.enviados[-1], n                                # a pessoa recebe
-        assert log.resposta == assistente.RESPOSTA_OMITIDA and log.pergunta == pergunta, n
-        assert bot_local.guardados[-1] == assistente.RESPOSTA_OMITIDA, n            # e a cópia do gateway também
+        assert _sem_fonte(log.resposta) == assistente.RESPOSTA_OMITIDA and log.pergunta == pergunta, n
+        assert _sem_fonte(bot_local.guardados[-1]) == assistente.RESPOSTA_OMITIDA, n   # e a cópia do gateway também
 
 
 def test_o_numero_com_cara_de_segredo_some_da_mensagem_da_pessoa():

@@ -54,6 +54,11 @@ logger = logging.getLogger(__name__)
 
 #: Quanto antes da parada um trip ainda explica a parada (o 27 das 03:17 explica o "não ligou" das 05:46).
 JANELA_TRIP = timedelta(hours=12)
+#: De DIA (o inversor gerava e parou), o trip que explica a parada é o do momento dela: o disjuntor abre e o inversor
+#: cai na hora. Porto Ferreira, 02/12/2026: o 51-2 das 09:54 (os inversores religaram às 09:55) virou a causa de uma
+#: parada das 11:17, e saiu "skid desarmado" com o skid gerando 816 kW. O dono: "quero o horário do trip … isso vai
+#: evitar falso positivo" (lição 2 do livro do bot).
+JANELA_TRIP_DIA = timedelta(minutes=15)
 #: Trips da mesma função em relés diferentes dentro disto = o mesmo evento da rede.
 MESMO_EVENTO = timedelta(minutes=5)
 #: Paradas sem trip em skids diferentes que começam dentro disto = o mesmo evento, um aviso (lição 1 do livro do bot).
@@ -93,6 +98,15 @@ class Achado:
     #: 816 kW e o helper lendo os quatro inversores em Grid-On; "quase desloquei uma equipe"): a prova FRESCA de que o
     #: skid gera agora. Achado aberto contradito NUNCA é avisado; o bot diz a contradição.
     contradito: str | None = None
+    #: De onde veio o que a mensagem diz e de quando é (o dono, 02/12/2026: "toda resposta do bot mostre a fonte da
+    #: informação e o horário da coleta"): a última linha da mensagem.
+    fontes: list[str] = field(default_factory=list)
+    #: A hora do ACONTECIMENTO (o trip, a parada), a 2ª linha da mensagem (o dono, 02/12/2026: "quero que fale o
+    #: horário do acontecimento, se foi trip … quero o horário do trip").
+    quando: str = ""
+    #: Nasceu de uma PARADA (regras 1 e 2): o evento é a usina e o minuto em que ela começou; um aviso por evento
+    #: (`avisos.diagnosticos_por_usuario`), por mais que a causa mude de código enquanto os trips chegam.
+    de_parada: bool = False
 
     @property
     def chave(self) -> str:
@@ -107,6 +121,8 @@ class Achado:
         sk = " e ".join(self.skids)
         estado = f" (voltou às {hora_brt(self.resolvido_em.isoformat())})" if self.resolvido_em else ""
         linhas = [f"⚠️ *{self.usina}{' · ' + sk if sk else ''}*: {self.titulo}{estado}"]
+        if self.quando:
+            linhas.append(f"🕒 Aconteceu: {self.quando}")
         if self.causa:
             linhas.append(f"Causa provável: {self.causa}")
         linhas += [f"• {e}" for e in self.evidencias]
@@ -114,6 +130,8 @@ class Achado:
             linhas.append("O que fazer: " + " ".join(f"{i}) {f}" for i, f in enumerate(self.fazer, 1)))
         if self.conhecido:
             linhas.append(f"Já sabido (marcado no meuWatt): {self.conhecido}")
+        if self.fontes:
+            linhas.append("_Fonte: " + " · ".join(self.fontes) + "_")
         return "\n".join(linhas)
 
     def push(self) -> tuple[str, str]:
@@ -128,7 +146,7 @@ class Achado:
                 "voltou": hora_brt(self.resolvido_em.isoformat()) if self.resolvido_em else None,
                 "causa": self.causa, "evidencias": self.evidencias, "fazer": self.fazer,
                 "religar_de_longe": self.religar_remoto, "ja_sabido": self.conhecido,
-                "contradito_agora": self.contradito}
+                "contradito_agora": self.contradito, "aconteceu": self.quando or None, "fontes": self.fontes}
 
 
 def _quando(iso: Any) -> datetime | None:
@@ -189,6 +207,12 @@ RESERVA_FRESCO = timedelta(minutes=10)
 FRESCO = timedelta(minutes=20)
 #: Os achados que dizem "parou / desarmado / sem gerar": só saem se nada fresco disser que o skid gera.
 _DIZEM_PARADO = ("RELE_SEM_COMUNICACAO", "FASE_ZERO_MEDICAO")
+
+
+def ultima_leitura(r: dict) -> datetime | None:
+    """O instante da última leitura válida do relé: a mais nova das medidas dele; sem elas, a última que chegou."""
+    vistas = [t for x in r.get("readings") or [] if (t := _quando(x.get("last_valid_at")))]
+    return max(vistas) if vistas else _quando(r.get("last_read_at"))
 
 
 def _kw(r: dict, agora: datetime) -> float | None:
@@ -358,9 +382,37 @@ def _sem_trip(usina: str, juntos: list[tuple[str, list[dict]]], cegos: dict[str,
     else:                                                  # sem a frota do skid: não separa o skid do inversor
         causa = "não há como ver trip (o porquê vem abaixo)" if cego else "sem trip no relé do skid"
         fazer = list(item.fazer) if nao_ligou else [alarmes]
+    fim = max(resolvidas) if all(resolvidas) else None
     return Achado("NAO_LIGOU" if nao_ligou else f"PARADA:{ps[0].get('cause')}",
                   _titulo_sem_trip(ps, inteiros, parciais, nao_ligou), "alta", usina, skids, _inicio(ps),
-                  max(resolvidas) if all(resolvidas) else None, causa, provas + [_verificacao(ps, vereditos)], fazer)
+                  fim, causa, provas + [_verificacao(ps, vereditos)], fazer,
+                  quando=_quando_da_parada(_inicio(ps), resolvidas, nao_ligou), de_parada=True)
+
+
+def _quando_da_parada(inicio: datetime, fins: list[datetime | None], nao_ligou: bool = False) -> str:
+    """A hora do acontecimento: desde quando e até quando (ou que segue). Os inversores que voltaram em horas espalhadas
+    dizem as duas pontas: a 1ª volta é a do skid, a última pode ser de um inversor só."""
+    o_que = "sem ligar" if nao_ligou else "parado"
+    if not fins or not all(fins):
+        return f"{o_que} desde {_h(inicio)}, ainda {o_que} na última leitura"
+    de, ate = min(fins), max(fins)
+    return f"{o_que} desde {_h(inicio)} " + (f"até {_h(ate)}" if ate - de <= JUNTOS else
+                                             f"(voltaram de {_h(de)} a {_h(ate)})")
+
+
+def _por_evento(ps: list[dict]) -> list[list[dict]]:
+    """As paradas de um skid, separadas por evento: a que começa depois de TUDO do evento anterior ter voltado abre
+    outro (o que começa com algo ainda parado é o mesmo evento: Pereiras, 24/11, lição 1). Porto Ferreira, 02/12/2026: a
+    queda da rede das 09:17 (de volta às 09:33) e a falha de comunicação das 11:17 viravam uma parada só, "desde 09:17
+    até 11:24", e o bot disse que os skids ficaram parados duas horas."""
+    eventos: list[list[dict]] = []
+    for p in sorted((p for p in ps if _quando(p.get("stopped_at"))), key=lambda p: _quando(p["stopped_at"])):
+        fins = [_quando(x.get("resolved_at")) for x in eventos[-1]] if eventos else []
+        if eventos and (not all(fins) or _quando(p["stopped_at"]) <= max(fins)):
+            eventos[-1].append(p)
+        else:
+            eventos.append([p])
+    return eventos
 
 
 def _titulo_sem_trip(ps: list[dict], inteiros: list[str], parciais: list[str], nao_ligou: bool) -> str:
@@ -442,7 +494,7 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
     # ── regra 1 e 2: o que parou hoje, por skid ────────────────────────────────────────────────────────────────
     causas: dict[tuple, Achado] = {}
     sem_trip: list[tuple[str, list[dict]]] = []
-    for skid, ps in grupos.items():
+    for skid, ps in [(s, ev) for s, lista in grupos.items() for ev in _por_evento(lista)]:
         inicio = min(_quando(p.get("stopped_at")) for p in ps if _quando(p.get("stopped_at")))
         resolvidas = [_quando(p.get("resolved_at")) for p in ps]
         fim = max(resolvidas) if all(resolvidas) else None
@@ -450,7 +502,9 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
         distintos = sorted({str(p.get("slot_label")) for p in ps}, key=lambda n: (len(n), n))
         nomes = ", ".join(distintos)
         hist = sorted(do_skid.get(skid, []), key=lambda e: e["quando"])
-        antes = [e for e in hist if e["disparou"] and e["item"] and inicio - JANELA_TRIP <= e["quando"] <= inicio
+        nao_ligou = any(p.get("cause") == "never_woke_up" for p in ps)
+        janela = JANELA_TRIP if nao_ligou else JANELA_TRIP_DIA
+        antes = [e for e in hist if e["disparou"] and e["item"] and inicio - janela <= e["quando"] <= inicio
                  + timedelta(minutes=30)]
         parada_txt = (f"{len(distintos)} inversor(es) ({nomes}) parados desde {_h(inicio)}"
                       + (f" até {_h(fim)}" if fim else "") + (f", {perda:.0f} kWh perdidos" if perda else "") + ".")
@@ -473,7 +527,9 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                         else f": {item.causas[0][0].lower() + item.causas[0][1:]}") )
             a = Achado(item.codigo, "skid desarmado, inversores sem gerar" if fim is None else
                        "skid desarmou e os inversores ficaram sem gerar", item.gravidade, usina["nome"], [skid], inicio,
-                       fim, causa, [parada_txt, prova], list(item.fazer), item.religar_remoto)
+                       fim, causa, [parada_txt, prova], list(item.fazer), item.religar_remoto,
+                       quando=f"trip {principal['funcao']} às {_h(principal['quando'])}; "
+                              + _quando_da_parada(inicio, resolvidas, nao_ligou), de_parada=True)
             causas[chave] = a
             achados.append(a)
         elif reais := [p for p in ps if p.get("cause") != "communication_failure"]:
@@ -493,14 +549,20 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
         skid = r.get("transformer_name") or r.get("name")
         lido = {x.get("key"): x for x in r.get("readings") or []}
         pot = _kw(r, agora)
-        fluxo = pot is not None and pot > FLUXO_KW        # o relé mede energia passando: o disjuntor está fechado
+        # "DESARMADO agora" só com a leitura FRESCA do próprio relé sem energia passando: a bandeira que não limpou,
+        # sozinha, é dado velho (o 51-2 das 09:54 do Skid 2 de Porto Ferreira, 02/12, seguia "disparado" com o skid
+        # gerando). Sem leitura de agora, quem avisa é o relé sem comunicação.
+        sem_fluxo = pot is not None and pot <= FLUXO_KW
         for e in _ativos(hist):
-            if e["item"] is None or skid in ja or fluxo or agora - e["quando"] > timedelta(days=2):
+            if e["item"] is None or skid in ja or not sem_fluxo or agora - e["quando"] > timedelta(days=2):
                 continue
             i = e["item"]
+            leu = ultima_leitura(r)
             achados.append(Achado(i.codigo, "skid DESARMADO agora", i.gravidade, usina["nome"], [skid], e["quando"],
                                   None, f"trip {e['funcao']} ({i.nome.lower()}) disparou às {_h(e['quando'])} e não limpou.",
-                                  ["Os inversores deste skid não vão gerar até rearmar."], list(i.fazer), i.religar_remoto))
+                                  ["Os inversores deste skid não vão gerar até rearmar."], list(i.fazer), i.religar_remoto,
+                                  quando=f"trip {e['funcao']} às {_h(e['quando'])}, sem limpar; o relé "
+                                         + (f"leu às {_h(leu)}" if leu else "leu agora") + " sem energia passando"))
             ja.add(skid)
         comm = lido.get("comm") or {}
         if comm.get("status") == "unknown" and info is not None:   # nem mudo nem ok: quem chama não pode dizer "ok"
@@ -541,6 +603,9 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
             gera[r["transformer_name"]] = max(kw, gera.get(r["transformer_name"], 0))
     for a in achados:
         a.slug = usina["slug"]
+        lidos = [t for r in protecao if r.get("transformer_name") in a.skids and (t := ultima_leitura(r))]
+        a.fontes.append("meuWatt" + (", paradas do detector" if a.desde and a.codigo not in _DIZEM_PARADO else "")
+                        + (f", relé lido às {_h(max(lidos))}" if lidos else ""))
         if a.resolvido_em is None and a.codigo not in _DIZEM_PARADO and (vivos := [s for s in a.skids if s in gera]):
             a.contradito = "; ".join(f"o relé do {s} mede {_n(gera[s])} kW agora" for s in vivos)
     return sorted(achados, key=lambda a: (_ORDEM.get(a.gravidade, 9), a.resolvido_em is not None))
@@ -603,6 +668,8 @@ async def com_helper(helper, slug: str, achados: list[Achado]) -> None:
         alvos = [d for d in devs if d.get("category") == cat and d.get("group") in a.skids][:12]
         # Um de cada vez: os equipamentos dividem o mesmo gateway RS-485, e leituras juntas se atropelam.
         lidos = [(d, await _ler(helper, slug, d)) for d in alvos]
+        if lidos:
+            a.fontes.append(f"helper, ao vivo às {_h(datetime.now(UTC))}")
         if cat == "relay":
             a.evidencias += [f"Helper agora: o {d.get('name')} RESPONDE, então o relé está vivo e quem não lê é o "
                              "coletor do meuWatt." if x.get("ok") else

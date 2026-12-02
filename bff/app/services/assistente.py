@@ -1178,6 +1178,9 @@ de memória.
 - Pedido de vários passos no meuPlano ("crie a OS e conclua a OS 1638"): mande o pedido INTEIRO numa chamada de
   `manutencao`; o meuPlano propõe um passo por vez e, a cada SIM, o sistema segue para o próximo.
 - Números SÓ das ferramentas; `None` = sem dados (diga isso), nunca zero. Nunca invente usina nem valor.
+- HORA: o valor de agora vai com a hora da leitura que a ferramenta deu, e o acontecimento (trip, parada, alarme) com a
+  hora em que aconteceu; o que já passou não é dito como estado de agora. A linha "Fonte:" ao pé da resposta é do
+  sistema: não a escreva.
 - NUNCA CHUTE (regra do dono): nome de campo, id, comando, rota, valor ou causa que nenhuma ferramenta deu não
   existe. Ou a ferramenta confirmou, ou você diz que não sabe e o que faltou ler.
 - Período: calcule as datas a partir de hoje. Compare usinas pela produtividade (kWh/kWp).
@@ -1221,6 +1224,73 @@ async def _llm(mensagens: list[dict], ferramentas: list[dict], obrigatoria: bool
     raise RuntimeError("sem resposta da IA")                # inalcançável: a 2ª volta devolve ou levanta
 
 
+#: De onde vem o que cada ferramenta lê (o dono, 02/12/2026: "Quero que toda resposta do bot mostre a fonte da
+#: informação e o horário da coleta; se for algo pontual, tipo qual a tensão do relé, aí ele mostra o horário da
+#: coleta"). Pelo módulo da ferramenta; `None` = não lê dado nenhum (formulário, busca no catálogo).
+FONTE_DO_MODULO = {"assistente_geracao": "meuWatt", "assistente_series": "meuWatt", "assistente_paradas": "meuWatt",
+                   "assistente_conta": "meuWatt", "assistente": "meuPlano", "assistente_relatorio": "meuPlano",
+                   "assistente_fotos": "meuPlano", "assistente_pdf": "meuPlano", "assistente_local": "meuPlano",
+                   "assistente_campo": "meuPlano", "assistente_helper": "helper", "assistente_meuguarda": "meuGuarda",
+                   "assistente_termovision": "TermoVision", "assistente_automacoes": "Gestão Solar",
+                   "assistente_cadastro": "Gestão Solar", "assistente_mapa": "mapa da usina no Gestão Solar",
+                   "assistente_caixa": "a sua caixa do WhatsApp"}
+FONTE_DA_FERRAMENTA = {"gemeo": "gêmeo digital do meuWatt", "gemeo_dia": "gêmeo digital do meuWatt",
+                       "gemeo_regua": "gêmeo digital do meuWatt", "gemeo_config": "gêmeo digital do meuWatt",
+                       "formulario_de_cadastro": None, "procurar_consulta": None}
+#: o serviço do conector (o prefixo de `consultar`) → o sistema
+FONTE_DO_SERVICO = {"monitoramento": "meuWatt", "manutencao": "meuPlano", "meuguarda": "meuGuarda",
+                    "termovision": "TermoVision", "gs": "Gestão Solar"}
+#: rotas do helper que não leem o equipamento (o cadastro, a trilha, o catálogo de drivers, a configuração)
+_HELPER_SEM_EQUIPAMENTO = (*helper._ROTAS_LOCAIS, "/api/devices", "/api/reenergize/config")
+
+
+def _fonte(nome: str, args: dict, res: Any) -> dict | None:
+    """De onde veio esta consulta e de quando é o dado: {fonte, coleta (o instante do dado, se a ferramenta disse),
+    em (a hora da consulta), ao_vivo (o helper lendo o equipamento)}. `None` = não leu dado (ou falhou)."""
+    if not isinstance(res, dict) or res.get("erro"):
+        return None
+    if isinstance(res.get("resposta"), dict) and res["resposta"].get("ok") is False:
+        return None                                       # o equipamento não respondeu ao helper: não é fonte
+    if nome == "consultar":
+        fonte = FONTE_DO_SERVICO.get(str(res.get("consulta") or "").split("_")[0])
+    elif nome in FONTE_DA_FERRAMENTA:
+        fonte = FONTE_DA_FERRAMENTA[nome]
+    else:
+        fonte = FONTE_DO_MODULO.get(FERRAMENTAS[nome][0].__module__.rsplit(".", 1)[-1]) if nome in FERRAMENTAS else None
+    if fonte is None:
+        return None
+    try:
+        coleta = datetime.fromisoformat(str(res["coleta"]).replace("Z", "+00:00")) if res.get("coleta") else None
+    except ValueError:
+        coleta = None
+    if coleta is not None and coleta.tzinfo is None:
+        coleta = coleta.replace(tzinfo=UTC)
+    ao_vivo = nome == "usina_helper" and not str(args.get("rota") or "").startswith(_HELPER_SEM_EQUIPAMENTO)
+    return {"fonte": fonte, "coleta": coleta, "em": datetime.now(UTC), "ao_vivo": ao_vivo}
+
+
+def linha_da_fonte(ctx: ger.Contexto, texto: str) -> str:
+    """A última linha da resposta, escrita pelo SISTEMA (a IA não a reescreve): de onde veio e de quando é. Com o dado
+    pontual, a hora da LEITURA ("meuWatt, leitura das 11:35"); sem ela, a hora da consulta; o helper lê o equipamento
+    ao vivo. Sem consulta, só quando a resposta traz número: diz que nada foi consultado."""
+    if not ctx.fontes:
+        return "_Fonte: nenhuma consulta nesta mensagem._" if re.search(r"\d", texto or "") else ""
+    por: dict[str, list[dict]] = {}
+    for f in ctx.fontes:
+        por.setdefault(f["fonte"], []).append(f)
+    partes = []
+    for fonte, fs in por.items():
+        coletas = sorted(f["coleta"] for f in fs if f["coleta"] is not None)
+        if any(f["ao_vivo"] for f in fs):
+            partes.append(f"{fonte}, ao vivo às {hora_brt(max(f['em'] for f in fs if f['ao_vivo']).isoformat())}")
+        elif coletas:
+            de, ate = hora_brt(coletas[0].isoformat()), hora_brt(coletas[-1].isoformat())
+            partes.append(f"{fonte}, leitura das {de}" if de == ate else f"{fonte}, leituras de {de} a {ate}")
+        else:
+            partes.append(f"{fonte}, consultado às {hora_brt(max(f['em'] for f in fs).isoformat())}")
+    return "_Fonte: " + " · ".join(partes) + "_"
+
+
 async def _executar(ctx: ger.Contexto, chamada: dict) -> dict:
     nome = chamada["function"]["name"]
     ctx.ferramentas.append(nome)
@@ -1229,7 +1299,10 @@ async def _executar(ctx: ger.Contexto, chamada: dict) -> dict:
     try:
         args = json.loads(chamada["function"].get("arguments") or "{}")
         fn = FERRAMENTAS[nome][0]
-        return await fn(ctx, args)
+        res = await fn(ctx, args)
+        if (f := _fonte(nome, args if isinstance(args, dict) else {}, res)) is not None:
+            ctx.fontes.append(f)
+        return res
     except ger.Recusa as e:
         return {"erro": str(e)}
     except KeyError:
@@ -2199,6 +2272,8 @@ async def _atender(evento: dict) -> None:
                 livre = resposta = await responder(
                     ctx, [*_para_fora(historico[:-1], revelados), historico[-1]],
                     CANCELADA_PARA_A_IA.format(resumo=desarmada.resumo) if desarmada is not None else "")
+                if fonte := linha_da_fonte(ctx, resposta):   # de onde veio e de quando é: texto do sistema
+                    resposta += "\n\n" + fonte
                 if juntavel and ctx.proposta is not None and not ctx.enviados and _vem_mais(evento):
                     # A pessoa escreveu enquanto a ação era montada: o resumo pode não ser o que ela pediu, e a
                     # mensagem dela derrubaria o resumo logo que ele saísse. Nada sai; a seguinte responde tudo.

@@ -1244,6 +1244,18 @@ esse bot"): cada lição com as palavras dele, o caso, a regra que a aplica e o 
 regra e o teste (`test_livro_do_bot_tem_as_licoes_que_o_diagnostico_cita` reprova a citação sem lição). A 1ª: dois
 DJ BT não desligam juntos de manhã; sem trip à vista e sem comunicação, o provável é trip.
 
+**Fonte, hora da leitura e hora do acontecimento** (o dono, 02/12/2026, depois do falso "SKID-02 desarmado" de Porto
+Ferreira: "quero comprovação que o bot NUNCA irá enviar informações antigas … além do horário da leitura e fonte, o
+horário do acontecimento; se foi trip, o horário do trip"): a última linha de toda resposta do bot e da automação com IA
+é do SISTEMA (`assistente.linha_da_fonte`): a fonte pelo módulo da ferramenta (`FONTE_DO_MODULO`; módulo novo sem lugar
+ali reprova `test_fonte_do_bot.py`) e a hora da `coleta` que a ferramenta devolve (sem ela, a da consulta; o helper "ao
+vivo"); sem consulta e com número, "nenhuma consulta nesta mensagem". O valor pontual vai com a hora da leitura e o
+acontecimento com a hora em que aconteceu (o prompt); a medida do relé com mais de 20 min sai nula, com a hora dela. Os
+avisos do diagnóstico seguem a lição 2 do livro: "🕒 Aconteceu" e "Fonte" em toda mensagem, o trip só explica a parada
+do dia se aconteceu junto dela (`JANELA_TRIP_DIA`), "desarmado agora" só com o relé lido agora sem energia, o "parado"
+que uma leitura fresca desmente não sai (`Achado.contradito`), um aviso por evento e nada do que voltou há mais de 30 min
+(`avisos.VOLTA_RECENTE`, `um_por_evento`). Prova: `tests/test_nunca_dado_velho.py`, o dia 02/12 volta a volta.
+
 **Strings que a equipe já conhece** (dono, 25/11/2026: "o inversor 13 possui uma string a menos … a resposta da
 diferença de geração entre inversores seria a mesma, porém ele ia dizer que falta uma string e, se tivesse, geraria X e
 estaria ok"): o «já sei» da string é o MESMO X da tela Leituras do meuWatt (`PUT /readings/marks` com `equipment`

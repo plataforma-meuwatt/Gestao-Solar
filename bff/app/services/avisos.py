@@ -554,6 +554,45 @@ async def trackers_por_usuario(db: Session) -> list[AvisoDeTracker]:
 # "parado"): "uma criação de varredura de rotina … uma matriz". Vai a quem o gestor deu "Usina parada"; a régua é
 # `services/diagnostico.py`.
 
+#: O aviso de algo que JÁ VOLTOU só sai se voltou há pouco; depois disso é histórico, e o bot mostra se perguntarem (o
+#: dono, 02/12/2026: "quero comprovação que o bot NUNCA irá enviar informações antigas como aconteceu hoje em Porto
+#: Ferreira"; o evento das 19:12 de 01/12 ainda gerava avisos às 21:44).
+VOLTA_RECENTE = timedelta(minutes=30)
+
+
+#: Paradas que começam até isto uma da outra são o MESMO evento (a mesma régua do `diagnostico.JUNTOS`).
+MESMO_EVENTO = timedelta(minutes=15)
+
+
+def _evento(a: Any) -> datetime | None:
+    """O instante em que a parada começou (o aviso que nasceu de uma parada); `None` = estado sem começo (relé mudo)."""
+    return a.desde if getattr(a, "de_parada", False) and a.desde else None
+
+
+def _evento_da_chave(chave: str) -> datetime | None:
+    """O começo da parada no fim da chave de um aviso já mandado (`diag:…:2026-12-02T12:17`); `None` = não é de parada."""
+    try:
+        return datetime.strptime(chave[-16:], "%Y-%m-%dT%H:%M").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def um_por_evento(achados: list) -> list:
+    """Os achados de uma usina com UM por evento: os que começaram juntos (MESMO_EVENTO) viram o primeiro (o mais
+    grave, a ordem do diagnóstico), com os outros numa linha dele. Porto Ferreira, 02/12/2026: o evento da rede das
+    09:17 saiu em quatro mensagens na mesma volta, uma por skid."""
+    saida: list = []
+    for a in achados:
+        quando = _evento(a)
+        par = next((b for b in saida if quando and _evento(b) and abs(_evento(b) - quando) <= MESMO_EVENTO), None)
+        if par is None:
+            saida.append(a)
+        else:
+            par.evidencias.append(f"No mesmo evento, {' e '.join(a.skids)}: {a.titulo}"
+                                  + (f" ({a.quando})" if getattr(a, "quando", "") else "") + ".")
+    return saida
+
+
 @dataclass
 class AvisoDeDiagnostico:
     usuario: User
@@ -584,12 +623,23 @@ async def diagnosticos_por_usuario(db: Session) -> list[AvisoDeDiagnostico]:
             linhas = await ler_do_detector(mw, await _id_no_meuwatt(mw, link.mw_plant_slug),
                                            ParadasOut(recorte="dia", inicio=dia, fim=dia))
             achados = await diagnostico.diagnosticar(mw, {"slug": link.mw_plant_slug, "nome": link.nome}, linhas)
-            achados = [a for a in achados if not a.conhecido]   # o X "já sei" da tela Leituras do meuWatt cala
+            agora_utc = datetime.now(UTC)
+            achados = [a for a in achados if not a.conhecido     # o X "já sei" da tela Leituras do meuWatt cala
+                       and (a.resolvido_em is None or agora_utc - a.resolvido_em <= VOLTA_RECENTE)]
         except Exception:  # noqa: BLE001 (meuWatt fora: sem diagnóstico, que não é "tudo bem")
             continue
         quem = [p for p in pessoas if link.id in escopos[p.id]]
         ja = set(db.execute(select(AvisoEnviado.user_id, AvisoEnviado.chave).where(
             AvisoEnviado.chave.in_([a.chave for a in achados]))).all()) if achados else set()
+        # UM aviso por evento: a parada que já foi avisada (com qualquer código, em qualquer junção de skids) não
+        # volta a sair quando os trips que chegam depois mudam a causa (01/12 e 02/12/2026 em Porto Ferreira: dez
+        # mensagens para o mesmo evento das 09:17, a última 27 min depois).
+        if any(_evento(a) for a in achados):
+            de_hoje = db.execute(select(AvisoEnviado.user_id, AvisoEnviado.chave).where(
+                AvisoEnviado.chave.like(f"diag:{link.mw_plant_slug}:%"),
+                AvisoEnviado.enviado_em >= datetime.now(UTC) - timedelta(days=1))).all()
+            ja |= {(uid, a.chave) for a in achados if (q := _evento(a))
+                   for uid, chave in de_hoje if (e := _evento_da_chave(chave)) and abs(e - q) <= MESMO_EVENTO}
         novos = [a for a in achados if any((p.id, a.chave) not in ja for p in quem)]
         if not novos:
             continue
@@ -598,8 +648,8 @@ async def diagnosticos_por_usuario(db: Session) -> list[AvisoDeDiagnostico]:
         except Exception:  # noqa: BLE001 (sem o helper o aviso sai com o que o meuWatt disse)
             pass
         # TRAVA: "parado" contradito por leitura fresca (relé gerando, helper em Grid-On) nunca sai (02/12/2026).
-        saida += [AvisoDeDiagnostico(p, link, a) for a in novos if not a.contradito for p in quem
-                  if (p.id, a.chave) not in ja]
+        novos = um_por_evento([a for a in novos if not a.contradito])
+        saida += [AvisoDeDiagnostico(p, link, a) for a in novos for p in quem if (p.id, a.chave) not in ja]
     return saida
 
 

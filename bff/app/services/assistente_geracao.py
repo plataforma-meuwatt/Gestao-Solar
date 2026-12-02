@@ -83,6 +83,10 @@ class Contexto:
     fluxo: list | None = None
     #: a IA roda numa AUTOMAÇÃO (`services/automacoes`), não numa conversa: só lê; `helper.propor` recusa toda ação
     automacao: bool = False
+    #: de onde veio cada consulta deste turno e de quando é o dado (`assistente._executar`): a linha "Fonte" ao pé
+    #: da resposta, escrita pelo SISTEMA (o dono, 02/12/2026: "toda resposta do bot mostre a fonte da informação e o
+    #: horário da coleta")
+    fontes: list = field(default_factory=list)
 
 
 #: A lista de usinas do meuWatt de cada pessoa, por 5 min — ela era pedida a cada "oi".
@@ -226,7 +230,8 @@ async def dado_de_hoje(ctx: "Contexto", slug: str) -> dict:
         iso = (await ctx.mw.monitoramento_atual(slug) or {}).get("data_at")
     except httpx.HTTPError:
         return {"aviso": "Não deu para conferir de quando é o último dado do meuWatt: não diga 'agora' nem 'sem falha'."}
-    return {"dado_do_meuwatt": hora_brt(iso) if iso else None, **({"aviso": v} if (v := dado_velho(iso)) else {})}
+    return {"dado_do_meuwatt": hora_brt(iso) if iso else None, "coleta": iso,
+            **({"aviso": v} if (v := dado_velho(iso)) else {})}
 
 
 def _periodo(inicio: str | None, fim: str | None) -> tuple[date, date]:
@@ -326,6 +331,7 @@ async def geracao(ctx: Contexto, a: dict) -> dict:
             "pr_hoje_pct": _pct(c.get("plant_pr_today")) if u["estacao"] else None,
             "usina_dormindo": c.get("plant_sleeping"),
             "inversores_com_falha": len(c.get("faulty_inverters") or []), "dado_de": c.get("data_at")}
+        out["coleta"] = c.get("data_at")
         if velho := dado_velho(c.get("data_at")):
             # 25/11/2026: "4.047,8 kWh até agora, com todos os inversores sem falha", com o último dado de 40 min antes
             out["agora"].update(potencia_agora_kw=None, inversores_com_falha=None, aviso=velho)
@@ -528,6 +534,8 @@ async def reles(ctx: Contexto, a: dict) -> dict:
     protecao = [r for r in agora.get("relays") or []
                 if not r.get("is_temperature_relay") and not str(r.get("model") or "").startswith("abs")]
     desde = datetime.now(_TZ) - timedelta(days=dias)
+    from app.services.diagnostico import _kw
+
     try:                                                  # a regra de "está ok" e o «já sei» são da tela Leituras
         lidos = {x["relay_id"]: x for x in (await ctx.mw.leituras(u["slug"])).get("relays") or []}
     except Exception:                                     # noqa: BLE001 (sem ela, fica o monitoramento)
@@ -542,22 +550,32 @@ async def reles(ctx: Contexto, a: dict) -> dict:
         if lido is None:                              # sem a tela Leituras: a regra de reserva do diagnóstico
             from app.services.diagnostico import _da_reserva
             lido = _da_reserva(r, agora.get("read_evidence") != "unavailable", datetime.now(UTC))
-        valor = {x.get("key"): x.get("value") for x in lido.get("readings") or []}   # nulo = sem valor de AGORA
+        # nulo = sem valor de AGORA: a medida mais velha que VELHO_S não sai como se fosse de agora (o dono, 02/12/2026:
+        # "quero comprovação que o bot NUNCA irá enviar informações antigas"); `lido_em` diz de quando é a última
+        valor = {x.get("key"): x.get("value") if _fresca(x) else None for x in lido.get("readings") or []}
         status = {x.get("key"): x.get("status") for x in lido.get("readings") or []}
         fases = lambda k: [_r(valor.get(f"{k}_{f}")) for f in "abc"]
         return {"rele": r.get("name"), "skid": r.get("transformer_name"),
-                "comunica": {"ok": True, "no_comm": False}.get(status.get("comm")),
+                "comunica": {"ok": True, "no_comm": False}.get(status.get("comm")), "lido_em": lido_em(lido),
                 "tensao_v": fases("voltage"), "corrente_a": fases("current"),
-                "potencia_kw": _r(valor.get("total_active_power")),
+                # o total ou a soma das fases (Porto Ferreira, 02/12: o total veio nulo com 272 kW em cada fase)
+                "potencia_kw": _r(_kw(lido, datetime.now(UTC))),
                 "leituras_que_pedem_atencao": _atencao(lido) if lidos else None, "trips": trips}
 
-    return {"usina": u["nome"], "lido_em": agora.get("data_at"), "dias": dias,
+    saida = await asyncio.gather(*(um(r) for r in protecao))
+    # de quando é o que se diz dos relés: a leitura mais velha entre os que leem agora (o relé mudo diz a dele à parte)
+    from app.services.diagnostico import ultima_leitura
+
+    lidas = [t for x in lidos.values() if (t := ultima_leitura(x)) and datetime.now(UTC) - t <= timedelta(seconds=VELHO_S)]
+    return {"usina": u["nome"], "coleta": min(lidas).isoformat() if lidas else agora.get("data_at"), "dias": dias,
             "noite": agora.get("plant_sleeping"),         # corrente 0 à noite é normal, não é skid parado
-            "reles": await asyncio.gather(*(um(r) for r in protecao)),
+            "reles": saida,
             "nota": ("comunica=false: o meuWatt não lê o relé há 15 min ou mais, o estado dele é DESCONHECIDO (não diga "
                      "que está ligado, desligado ou sem trip); comunica=null: não conferido. As três fases perto de zero "
                      "= sem tensão; UMA fase zerada com as outras normais = a MEDIÇÃO (veja leituras_que_pedem_atencao, "
-                     "e ja_sei = a equipe já sabe: diga que é conhecido). 'disparou' e depois 'limpou' = "
+                     "e ja_sei = a equipe já sabe: diga que é conhecido). `lido_em` = a hora da última leitura "
+                     "daquele relé: diga junto dos valores dele; valor nulo com `lido_em` antigo = sem leitura de "
+                     "agora (diga desde quando). Trip: diga a hora dele ('quando'). 'disparou' e depois 'limpou' = "
                      "a bandeirola sumiu; confira na geração se o skid parou. trips nulo = não consegui ler o histórico. "
                      "Funções pelo código ANSI do relé (86, 27, 47…).")}
 
@@ -1252,6 +1270,23 @@ _SITUACAO = {"ok": "ok", "zeroed": "zerada", "no_comm": "sem comunicação", "mi
              "unknown": "não conferida"}
 
 
+def _fresca(medida: dict) -> bool:
+    """A medida da tela Leituras é de agora: sem a hora (a reserva já zera o velho) ou com no máximo VELHO_S."""
+    from app.services.diagnostico import _quando
+
+    t = _quando(medida.get("last_valid_at"))
+    return t is None or (datetime.now(UTC) - t).total_seconds() <= VELHO_S
+
+
+def lido_em(rele: dict) -> str | None:
+    """A hora (de Brasília) da última leitura do relé, para ir junto dos valores dele ("8.021 V, leitura das 11:35")."""
+    from app.core.datas import hora_brt
+    from app.services.diagnostico import ultima_leitura
+
+    t = ultima_leitura(rele)
+    return hora_brt(t.isoformat()) if t else None
+
+
 def _atencao(rele: dict) -> list[dict]:
     """O que pede atenção num relé, como a tela Leituras mostra: o problema (o relé mudo uma vez só, na comunicação),
     o não conferido e o que tem marcação."""
@@ -1294,11 +1329,16 @@ async def leituras_usina(ctx: Contexto, a: dict) -> dict:
     if a.get("rele"):
         reles = [_o_rele(reles, a["rele"])]
     saida = {"usina": u["nome"],
-             "reles": [{"rele": r.get("name"), "skid": r.get("transformer_name"), "leituras": _atencao(r)} for r in reles],
+             "reles": [{"rele": r.get("name"), "skid": r.get("transformer_name"), "lido_em": lido_em(r),
+                        "leituras": _atencao(r)} for r in reles],
              "nota": ("Só as leituras com problema ou com marcação (as outras estão ok). `ja_sei` = alguém marcou na tela "
                       "Leituras do meuWatt que o problema é conhecido: o aviso dela não sai. Para marcar ou tirar, "
                       "`marcar_leitura` (relé) e `marcar_strings` (strings de um inversor).")}
-    if not a.get("rele"):
+    if a.get("rele"):
+        from app.services.diagnostico import ultima_leitura
+
+        saida["coleta"] = t.isoformat() if (t := ultima_leitura(reles[0])) else None
+    else:
         strings = await _strings_por_inversor(ctx, u["slug"], hoje())
         saida["strings"] = strings if isinstance(strings, str) else [
             {"inversor": i.get("label"), "skid": i.get("transformer_name"), "strings": lista,
@@ -1312,6 +1352,7 @@ async def leituras_usina(ctx: Contexto, a: dict) -> dict:
                                    + (f", das {hora['dado_do_meuwatt']})" if hora.get("dado_do_meuwatt") else ")"))
         if hora.get("aviso"):
             saida["aviso"] = hora["aviso"]
+        saida["coleta"] = hora.get("coleta")
     return saida
 
 

@@ -445,6 +445,8 @@ async def test_trava_parado_com_o_skid_gerando_nao_sai():
     gerando = await diagnostico.diagnosticar(PF(272.0), usina, paradas, agora=agora)
     assert gerando and all(a.contradito for a in gerando)
     assert "SKID-02 mede 816 kW" in gerando[0].contradito and gerando[0].para_ia()["contradito_agora"]
+    assert gerando[0].texto().endswith("_Fonte: meuWatt, paradas do detector, relé lido às 11:20_") or \
+        gerando[0].texto().endswith("relé lido às 02/12 11:20_")      # a hora de Brasília da leitura do relé
 
     # O relé lendo zero agora: o aviso sai (a trava não cala parada de verdade).
     parado = await diagnostico.diagnosticar(PF(0.0), usina, paradas, agora=agora)

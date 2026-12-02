@@ -31,3 +31,35 @@ média tensão normal a noite toda (8,1 kV, 60 Hz), e 8 dos 12 inversores ligara
 
 **Regra:** `diagnostico.py`, regra 2 (`_sem_trip`; a frota de cada skid vem do detector, `fleet_by_transformer`).
 **Teste:** `bff/tests/test_diagnostico.py::test_livro_1_dois_dj_bt_nao_desligam_juntos`.
+
+## Lição 2 · O trip de antes não é o estado de agora: hora do acontecimento, da leitura e a fonte (02/12/2026)
+
+> "Olha a mensagem do bot falando de Skid 2 de Porto e aí olhe se desligou? Quase desloquei uma equipe." "Quero
+> comprovação que o bot NUNCA irá enviar informações antigas como aconteceu hoje em Porto Ferreira. Então, sempre quero,
+> além do horário da leitura e fonte, que fale o horário do acontecimento; se foi trip, igual hoje que foi falso em
+> Porto, quero o horário do trip. Isso vai evitar falso positivo." (Renan)
+
+**O caso.** Porto Ferreira, 02/12 11:23: "SKID-02: skid desarmado, inversores sem gerar", com a causa no 51-2 das 09:54
+(a bandeira que nunca "limpou" na lista) e uma parada do detector às 11:17. Os inversores tinham religado às 09:55 (o
+próprio aviso trazia "Helper agora: … Grid-On (running), partiu às 09:55") e o relé do Skid 2 media 816 kW (o total
+veio nulo; 272 kW em cada fase). E o evento da rede das 09:17 saiu em dez mensagens, de 09:20 a 09:44, uma a cada
+causa nova que os trips seguintes montavam (o de 01/12 19:12 ainda gerava aviso às 21:44).
+
+**O que o bot faz.**
+- Todo aviso diz a hora do ACONTECIMENTO ("🕒 Aconteceu: trip 51-2 às 09:54; parado desde 11:17"), a hora da LEITURA
+  e a FONTE ("_Fonte: meuWatt, paradas do detector, relé lido às 11:20 · helper, ao vivo às 11:23_"). Toda resposta da
+  conversa termina com a linha "Fonte", escrita pelo sistema; o valor pontual vai com a hora da leitura.
+- De dia, o trip só é a causa da parada se aconteceu junto dela (até 15 min antes): o disjuntor abre e o inversor cai
+  na hora. Os 12 h de antes valem só para o inversor que não ligou de manhã (lição 1, o 27 da madrugada).
+- "Skid DESARMADO agora" só com a leitura FRESCA do relé do skid sem energia passando; a bandeira sozinha é dado velho.
+- Aviso de "parado" que uma leitura fresca desmente (o relé do skid acima de 50 kW, ou o helper lendo os inversores em
+  Grid-On) não sai; o bot, perguntado, diz a contradição.
+- Um aviso por evento: a parada que já foi avisada não volta a sair quando a causa muda de código; os skids que
+  pararam juntos vão numa mensagem só. O que já voltou há mais de 30 min é histórico, não aviso.
+- Na conversa, a medida do relé mais velha que 20 min sai nula, com a hora da última leitura.
+
+**Regra:** `diagnostico.py` (`JANELA_TRIP_DIA`, `_kw`, `ultima_leitura`, `Achado.contradito`/`quando`/`fontes`),
+`avisos.diagnosticos_por_usuario` (`VOLTA_RECENTE`, `um_por_evento`), `assistente.linha_da_fonte` e `assistente_geracao`
+(`reles`, `lido_em`).
+**Teste:** `bff/tests/test_nunca_dado_velho.py` (o dia 02/12 de Porto Ferreira, volta a volta) e
+`bff/tests/test_fonte_do_bot.py`.

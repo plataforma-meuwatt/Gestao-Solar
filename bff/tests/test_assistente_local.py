@@ -288,7 +288,9 @@ async def test_o_pedido_da_localizacao_sai_em_google_maps_e_waze_pelo_sistema(db
 
     monkeypatch.setattr(assistente, "_llm", _llm)
     await assistente.atender(_texto(p, 1, "Me manda a localização de tiete"))
-    assert cenario.bot.enviados[-1] == ("Segue a localização da Tietê.\n\n📍 *UFV TIETE*\n"
+    assert re.sub(r"às \d\d:\d\d_", "às HH:MM_", cenario.bot.enviados[-1]) == (
+                                        "Segue a localização da Tietê.\n\n_Fonte: meuPlano, consultado às "
+                                        "HH:MM_\n\n📍 *UFV TIETE*\n"
                                         "Google Maps: https://maps.google.com/?q=-23.100000,-47.700000\n"
                                         "Waze: https://waze.com/ul?ll=-23.100000,-47.700000&navigate=yes")
     await assistente.atender(_texto(p, 2, "e a de ibitinga"))
