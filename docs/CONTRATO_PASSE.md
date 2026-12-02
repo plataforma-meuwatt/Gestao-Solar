@@ -72,6 +72,28 @@ Cada sistema, ao abrir a tela de ENTRAR dele sem sessão própria:
 
 Sair do GS apaga o cookie e encerra a sessão dele; "encerrar todas" também.
 
+### 2c. Entrar sem tela de login: o padrão de TODOS os sistemas (02/12/2026)
+
+O dono: "eu pedi que quando eu clicar nos acessos do Gestão Solar, que me leva até os sistemas, não é para aparecer a
+tela de login" e "essa correção de login do helper deve ser padrão para todos produtos". O caso: o helper desenhava a
+tela de entrar nos 2 a 5 s em que trocava o passe, e ele fechava a aba achando que tinha falhado. Vale para todo
+sistema que recebe o passe (a tabela abaixo) e para o que entrar depois:
+
+1. **Com `#assercao=` no endereço (caminho 2), a tela de entrar não é desenhada.** Um script no `<head>` a esconde
+   antes do 1º quadro, e a página mostra só o aviso **"Entrando com o Gestão Solar…"** até a troca do passe responder.
+   A aba aberta pelo GS é nova (sem sessão nem dica guardada): esconder depois de perguntar ao servidor é tarde.
+2. **Recusado, volta a tela de entrar com o motivo** que o sistema deu. Nunca tela em branco, nunca só "erro".
+3. **Prazo de 25 s.** A troca que não responde não prende a tela no aviso: a tela de entrar volta, dizendo que a
+   entrada pelo GS não foi confirmada a tempo.
+4. **Abrindo o sistema direto, sem sessão dele** (§2b): a ida silenciosa ao GS sai antes de a tela de entrar ser
+   desenhada, que só aparece na volta com `#gs=sem_sessao`. Quem saiu de propósito não volta sozinho na mesma aba.
+5. **Os botões do GS abrem a aba no clique** (portal, oem e adm): `window.open('')`, `opener = null` e só então o
+   endereço com o passe. Aberta depois da resposta do GS, o bloqueador de pop-up do navegador pode barrá-la.
+
+**Prova:** `bff/scripts/conferir_entrada_sem_login.py [--prazo] [sistema ...]`, de dentro de `bff/` (Chromium sem tela).
+A troca do passe é interceptada no navegador e nunca chega ao servidor. Todo sistema passa nas três: A (pelo botão),
+B (direto) e C (`--prazo`). Quem mexe na tela de entrar de um sistema roda a prova antes de publicar.
+
 ### 3. Servidor a servidor (a tela de entrar do próprio sistema, enquanto existir)
 
 `POST https://api.gestao.solar/api/v1/auth/produtos/<sistema>/assercao {"apelido": "<login ou e-mail>", "senha": "…"}`
@@ -104,6 +126,7 @@ TermoVision aceitam; acima de 4.000 caracteres de lista o GS manda `usinas_fora`
 | meuPlano | `POST /api/v1/meuacesso/auth/external/gestao-solar` | `app.meuplano.solar` |
 | meuGuarda | `POST /api/entrar/gs` | `meuguarda.gestao.solar` |
 | TermoVision | `POST /api/conta/gs` | `termovision.gestao.solar`, `app.termovision.tech` |
+| helper | `POST /api/registry/login/gs` (o servidor do helper troca no `POST /auth/gestao-solar` do meuWatt) | `helper.gestao.solar`, `dev-helper.gestao.solar` (http, só pela VPN) |
 
 ## O que muda em cada sistema (fase 1)
 
