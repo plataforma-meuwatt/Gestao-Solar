@@ -568,7 +568,8 @@ vai ter memória e instruções, por usuário". O plano (fases, perguntas e padr
 - **Lê com o token PRÓPRIO do dono** (`so_proprio=True`); sem ele, cega com o motivo. Entrega da Fase 1: ao próprio
   dono; WhatsApp em texto só dentro da janela de 24 h (`automacoes.na_janela`: a linha `automacao` do Log NÃO abre
   janela, e `avisos.na_janela_do_whatsapp` também a ignora); push do aplicativo; senão o aviso espera a próxima
-  mensagem dele (`entregar_adiadas`, antes da resposta, 24 h; o vencido é contado). Sem modelo aprovado na Meta não há
+  mensagem dele (`entregar_adiadas`, antes da resposta, até 1 h depois do evento, a trava de horário; o vencido é
+  contado). Sem modelo aprovado na Meta não há
   outro caminho (em 26/11 a conta tinha zero modelos).
 - **Quem tem regra de usina parada LIGADA sai do aviso de parada antigo** (`avisos.paradas_por_usuario`): é o "todas
   menos a usina X" sem aviso em dobro.

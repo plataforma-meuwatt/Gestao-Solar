@@ -151,13 +151,15 @@ async def _trafo(ctx, link, alvo: str | None) -> tuple[str, float | None]:
 
 
 def _como_chega(ctx) -> str:
-    from app.services import avisos
+    from app.services import avisos, trava_de_horario
 
     if avisos.tokens_do_usuario(ctx.db, ctx.user):
         return ("Chega no aplicativo do Gestão Solar e, se você tiver falado comigo nas últimas 24 h, também aqui no "
                 "WhatsApp.")
+    horas = int(trava_de_horario.LIMITE.total_seconds() // 3600)
     return ("Chega aqui no WhatsApp se você tiver falado comigo nas últimas 24 h; senão, espera a sua próxima mensagem "
-            "(até 24 h). Para receber sempre, ligue os avisos no aplicativo do Gestão Solar.")
+            f"por até {horas} h depois do evento (mais velho que isso, não sai). Para receber sempre, ligue os avisos "
+            "no aplicativo do Gestão Solar.")
 
 
 # ── criar ───────────────────────────────────────────────────────────────────
