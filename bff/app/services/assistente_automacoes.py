@@ -158,7 +158,7 @@ def _como_chega(ctx) -> str:
                 "WhatsApp.")
     horas = int(trava_de_horario.LIMITE.total_seconds() // 3600)
     return ("Chega aqui no WhatsApp se você tiver falado comigo nas últimas 24 h; senão, espera a sua próxima mensagem "
-            f"por até {horas} h depois do evento (mais velho que isso, não sai). Para receber sempre, ligue os avisos "
+            f"por até {horas} h (aviso com mais de {horas} h não sai). Para receber sempre, ligue os avisos "
             "no aplicativo do Gestão Solar.")
 
 
