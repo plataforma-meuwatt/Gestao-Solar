@@ -100,6 +100,9 @@ async def test_sem_trip_e_nao_ligou_e_trip_ativo_e_desarmado():
             # Skid 1 sem trip; Skid 3 com 86 que disparou e não limpou (desarmado agora).
             return {"events": [_ev("06:00", "86")]} if rele == 3 else {"events": []}
 
+        async def intraday_rele(self, slug, dia):          # o Skid 3 não gerou desde o trip das 03:00
+            return {"relays": [{"id": "relay-3", "points": []}]}
+
     achados = await diagnostico.diagnosticar(Sem(), {"slug": "p", "nome": "P"}, [_parada("TR-01", "Inv 11")],
                                              agora=datetime(2026, 11, 13, 12, 30, tzinfo=UTC))
     por = {a.codigo: a for a in achados}
@@ -243,8 +246,16 @@ R4 = {"row": "R4", "result": "Parada", "kind": "parada"}
 class _Matriz(_MW):
     """O meuWatt de 23/11/2026 com a matriz de lá (os vereditos que ela deu às 18:30)."""
 
-    def __init__(self, vereditos, reles=(), trips=None, falha=False):
+    def __init__(self, vereditos, reles=(), trips=None, falha=False, historico=None):
         self.vereditos, self.reles, self.trips, self.falha, self.pedidos = vereditos, reles, trips or {}, falha, []
+        self.historico = historico or {}
+
+    async def intraday_rele(self, slug, dia):
+        """O histórico de 5 min de cada relé (`charts/intraday/relay`), em hora de Brasília: {relé: [(instante, kW)]}."""
+        from app.core.datas import BRT
+        return {"relays": [{"id": f"relay-{rid}", "points": [
+            {"time": t.astimezone(BRT).strftime("%H:%M"), "total_active_power": kw}
+            for t, kw in pts if t.astimezone(BRT).date() == dia]} for rid, pts in self.historico.items()]}
 
     async def leituras(self, slug):
         return {"relays": list(self.reles)}
@@ -293,15 +304,16 @@ async def test_parada_e_o_que_a_matriz_do_meuwatt_diz():
     await diagnostico.diagnosticar(mw, u, pereiras, agora=datetime(2026, 11, 23, 20, 10, tzinfo=UTC))
     assert mw.pedidos == [29036, 29037, 29037]           # a aberta é conferida a cada volta (a duração entra)
 
-    # O mesmo 27 com o relé do skid sem medir energia passando e o outro skid GERANDO (sol na usina): o disjuntor
-    # abriu, e o aviso sai como antes.
-    aberto = _Matriz({29036: R1, 29037: R8}, [_lido("UFV 01", "TR-01", 11, pot=300.0), _lido("UFV 02", "TR-02", 9, pot=0.0)],
-                     vinte_e_sete)
+    # O mesmo 27 com o relé do skid sem medir energia passando e SEM GERAR desde o trip (o histórico de 5 min do
+    # relé): o disjuntor abriu, e o aviso sai como antes.
+    aberto = _Matriz({29036: R1, 29037: R8}, [gerando[0], _lido("UFV 02", "TR-02", 9, pot=0.0)], vinte_e_sete,
+                     historico={9: []})
     desarmado, = await diagnostico.diagnosticar(aberto, u, pereiras, agora=datetime(2026, 11, 23, 20, tzinfo=UTC))
     assert desarmado.codigo == "27" and desarmado.titulo == "skid DESARMADO agora" and desarmado.skids == ["TR-02"]
-    # Fim de tarde (o outro skid em 13 kW, que um relé fechado lê até de noite): sem sol na usina, o zero não prova nada
-    tarde = _Matriz({29036: R1, 29037: R8}, [gerando[0], _lido("UFV 02", "TR-02", 9, pot=0.0)], vinte_e_sete)
-    assert await diagnostico.diagnosticar(tarde, u, pereiras, agora=datetime(2026, 11, 23, 20, tzinfo=UTC)) == []
+    # O skid gerou depois do trip (15:00): o disjuntor fechou de novo; o zero de agora (fim de tarde) não é desarmado
+    religou = _Matriz({29036: R1, 29037: R8}, [gerando[0], _lido("UFV 02", "TR-02", 9, pot=0.0)], vinte_e_sete,
+                      historico={9: [(datetime(2026, 11, 23, 18, tzinfo=UTC), 300.0)]})
+    assert await diagnostico.diagnosticar(religou, u, pereiras, agora=datetime(2026, 11, 23, 20, tzinfo=UTC)) == []
 
     # Parada de verdade (R4): o aviso sai, com o veredito da matriz na prova.
     real = [_linha(300, "TR-02", None, "16:00", None)]

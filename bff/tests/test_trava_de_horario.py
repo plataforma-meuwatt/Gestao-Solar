@@ -21,6 +21,7 @@ from app.services import avisos, diagnostico, push, trava_de_horario
 from tests.test_nunca_dado_velho import _MeuWatt, _rele, _z
 
 PORTO = {"slug": "porto-ferreira", "nome": "Porto Ferreira"}
+PIRA = {"slug": "pirapozinho", "nome": "Pirapozinho"}
 
 
 def test_a_regua_uma_hora_e_sem_hora_nao_sai():
@@ -33,20 +34,39 @@ def test_a_regua_uma_hora_e_sem_hora_nao_sai():
 
 
 async def test_o_por_do_sol_de_porto_ferreira_nao_vira_desarmado():
-    """18:55: os relés dos cinco skids lidos agora em ZERO (noite), e os 51-2 da manhã sem a linha de limpeza."""
+    """18:55: os relés dos cinco skids lidos agora em ZERO (noite), e os 51-2 da manhã sem a linha de limpeza; cada
+    skid voltou a gerar logo depois do trip (o SKID-02 com 518 kW às 09:55, o histórico de 5 min do relé)."""
     agora = datetime.now(UTC)
     mw = _MeuWatt()
     mw.reles = [_rele(i, f"SKID-0{i}", 0.0, agora - timedelta(minutes=1)) for i in range(1, 6)]
-    mw.trips = {2: [{"timestamp": _z(agora - timedelta(hours=9, minutes=2)), "trip_code": "51-2", "event": "TRIPPED"}],
-                3: [{"timestamp": _z(agora - timedelta(hours=9, minutes=27)), "trip_code": "51-2", "event": "TRIPPED"}],
-                5: [{"timestamp": _z(agora - timedelta(hours=9, minutes=24)), "trip_code": "51-2", "event": "TRIPPED"}]}
+    trips = {2: agora - timedelta(hours=9, minutes=2), 3: agora - timedelta(hours=9, minutes=27),
+             5: agora - timedelta(hours=9, minutes=24)}
+    mw.trips = {r: [{"timestamp": _z(t), "trip_code": "51-2", "event": "TRIPPED"}] for r, t in trips.items()}
+    mw.historico = {r: [(t + timedelta(minutes=5), 518.0)] for r, t in trips.items()}
     assert await diagnostico.diagnosticar(mw, PORTO, [], agora=agora) == []
-    # de dia, com o Skid 1 gerando, o Skid 2 sem energia e o trip ativo É desarmado (a regra continua valendo)...
-    mw.reles[0] = _rele(1, "SKID-01", 272.0, agora - timedelta(minutes=1))
+    # e, mesmo que o histórico dissesse que não geraram, o trip de 9 h atrás não sai (a trava de horário)
+    mw.historico = {r: [] for r in trips}
     achados = await diagnostico.diagnosticar(mw, PORTO, [], agora=agora)
-    assert {a.skids[0] for a in achados if a.titulo == "skid DESARMADO agora"} == {"SKID-02", "SKID-03", "SKID-05"}
-    # ...mas o evento é o trip da manhã: a trava não deixa sair (9 h passaram)
-    assert all(trava_de_horario.motivo(a.evento_em, agora) for a in achados)
+    assert achados and all(trava_de_horario.motivo(a.evento_em, agora) for a in achados)
+
+
+async def test_o_desligamento_de_madrugada_avisa_na_hora():
+    """O dono, 03/12/2026: "pode acontecer desligamento de madrugada sim. A energia não acaba à noite?" Pirapozinho,
+    12/11 22:48: o 47 no Skid 1 de noite, o relé lendo 7,8 kV (ele mede do lado da rede) e o skid sem gerar até o
+    rearme das 07:34. O trip de agora, sem geração depois dele, é "desarmado" de noite também, e a trava deixa sair."""
+    agora = datetime.now(UTC)
+    mw = _MeuWatt()
+    mw.reles = [_rele(i, f"SKID-0{i}", 0.0, agora - timedelta(minutes=1)) for i in range(1, 4)]
+    mw.trips = {1: [{"timestamp": _z(agora - timedelta(minutes=6)), "trip_code": "47", "event": "TRIPPED"}]}
+    mw.historico = {1: []}                                  # de noite: nenhum intervalo com geração depois do trip
+    [a] = await diagnostico.diagnosticar(mw, PIRA, [], agora=agora)
+    assert a.titulo == "skid DESARMADO agora" and a.skids == ["SKID-01"]
+    assert trava_de_horario.motivo(a.evento_em, agora) is None
+    # sem o histórico do relé: o trip de agora ainda avisa; o de 3 h atrás não (não dá para saber se religou)
+    mw.historico = {}
+    assert [x.skids for x in await diagnostico.diagnosticar(mw, PIRA, [], agora=agora)] == [["SKID-01"]]
+    mw.trips = {1: [{"timestamp": _z(agora - timedelta(hours=3)), "trip_code": "47", "event": "TRIPPED"}]}
+    assert await diagnostico.diagnosticar(mw, PIRA, [], agora=agora) == []
 
 
 def _rota(db, monkeypatch, achados):

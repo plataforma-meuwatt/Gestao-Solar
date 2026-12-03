@@ -48,7 +48,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.core.datas import hoje, hora_brt
-from app.services import matriz
+from app.services import matriz, trava_de_horario
 
 logger = logging.getLogger(__name__)
 
@@ -428,6 +428,40 @@ async def _inversores_gerando(mw, slug: str, agora: datetime) -> dict[str, tuple
     return saida
 
 
+async def _gerou_depois(mw, slug: str, relay_id: Any, desde: datetime, agora: datetime, cache: dict) -> bool | None:
+    """O skid gerou depois do trip? O próprio relé no histórico de 5 min de cada dia desde o trip
+    (`charts/intraday/relay`): um intervalo que começa depois do trip acima de `GERANDO_KW` = o disjuntor fechou de
+    novo e o trip passou. `None` = não deu para saber (o histórico não veio, ou o relé não está nele)."""
+    from datetime import time as _hora
+
+    from app.core.datas import BRT
+
+    dia, fim, viu = desde.astimezone(BRT).date(), agora.astimezone(BRT).date(), False
+    while dia <= fim:
+        if dia not in cache:
+            try:
+                cache[dia] = await mw.intraday_rele(slug, dia) or {}
+            except Exception:                              # noqa: BLE001 — sem o histórico, não se sabe
+                cache[dia] = None
+        rl = next((x for x in (cache[dia] or {}).get("relays") or [] if str(x.get("id")) == f"relay-{relay_id}"), None)
+        if rl is None:
+            return None
+        viu = True
+        for p in rl.get("points") or []:
+            try:
+                t = datetime.combine(dia, _hora.fromisoformat(str(p.get("time"))), tzinfo=BRT)
+            except ValueError:
+                continue
+            kw = p.get("total_active_power")
+            if kw is None:
+                fases = [p.get(f"active_power_{f}") for f in "abc"]
+                kw = sum(fases) if all(isinstance(x, (int, float)) for x in fases) else None
+            if t > desde and isinstance(kw, (int, float)) and kw > GERANDO_KW:
+                return True
+        dia += timedelta(days=1)
+    return False if viu else None
+
+
 def _nome(n: Any) -> str:
     return " ".join(str(n or "").lower().split())
 
@@ -607,6 +641,7 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
 
     # ── regra 3, 4 e 5: o estado dos relés agora ────────────────────────────────────────────────────────────────
     ja = {s for a in achados for s in a.skids if a.resolvido_em is None}
+    historico_rele: dict = {}                        # o histórico de 5 min dos relés, um pedido por dia (regra 3)
     # Os skids que medem energia passando AGORA (a trava, no fim, e a regra 3).
     gera: dict[str, float] = {}
     for r in protecao:
@@ -620,21 +655,26 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
         # sozinha, é dado velho (o 51-2 das 09:54 do Skid 2 de Porto Ferreira, 02/12, seguia "disparado" com o skid
         # gerando). Sem leitura de agora, quem avisa é o relé sem comunicação.
         sem_fluxo = pot is not None and pot <= FLUXO_KW
-        # E só com SOL na usina: outro skid medindo energia agora. De noite (ou com a usina inteira sem fluxo) o zero
-        # do relé é o de sempre e não prova disjuntor aberto (Porto Ferreira, 02/12/2026 18:56: no pôr do sol os relés
-        # foram a 0 e os 51-2 das 09:29–09:54, sem a linha de limpeza, viraram três "skid DESARMADO agora", com o
-        # helper lendo os inversores em "Standby - no light"). O trip de madrugada aparece de manhã pela regra 1 (o
-        # skid que não ligou, com o trip das 12 h antes).
-        com_sol = any(s != skid for s in gera)
         for e in _ativos(hist):
-            if (e["item"] is None or skid in ja or not sem_fluxo or not com_sol
-                    or agora - e["quando"] > timedelta(days=2)):
+            if e["item"] is None or skid in ja or not sem_fluxo or agora - e["quando"] > timedelta(days=2):
+                continue
+            # E o skid NÃO GEROU depois do trip, de dia ou de noite (o dono, 03/12/2026: "pode acontecer desligamento de
+            # madrugada sim. A energia não acaba à noite?"). A bandeira que não limpou não prova nada sozinha: em Porto
+            # Ferreira, 02/12, os 51-2 das 09:29–09:54 seguiam "disparados", os skids voltaram a gerar logo depois, e no
+            # pôr do sol (relés em zero) viraram três "skid DESARMADO agora". A tensão do relé também não prova: ele mede
+            # do lado da rede (Pirapozinho, 13/11: 7,8 kV a noite toda com os Skids 1 e 2 desarmados desde 22:48 e 23:05,
+            # gerando só às 07:35 e 07:40, depois do rearme). Sem o histórico do relé, só o trip de até 1 h, que é a
+            # notícia por si.
+            gerou = await _gerou_depois(mw, usina["slug"], r.get("relay_id"), e["quando"], agora, historico_rele)
+            if gerou or (gerou is None and agora - e["quando"] > trava_de_horario.LIMITE):
                 continue
             i = e["item"]
             leu = ultima_leitura(r)
             achados.append(Achado(i.codigo, "skid DESARMADO agora", i.gravidade, usina["nome"], [skid], e["quando"],
                                   None, f"trip {e['funcao']} ({i.nome.lower()}) disparou às {_h(e['quando'])} e não limpou.",
-                                  ["Os inversores deste skid não vão gerar até rearmar."], list(i.fazer), i.religar_remoto,
+                                  ["Os inversores deste skid não vão gerar até rearmar."]
+                                  + (["O relé não mediu geração do skid depois do trip."] if gerou is False else []),
+                                  list(i.fazer), i.religar_remoto,
                                   quando=f"trip {e['funcao']} às {_h(e['quando'])}, sem limpar; o relé "
                                          + (f"leu às {_h(leu)}" if leu else "leu agora") + " sem energia passando",
                                   todo_o_skid=True))

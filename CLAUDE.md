@@ -1265,7 +1265,9 @@ pula o velho (`barrados`), e os envios recusam de novo: `push.enviar` e `whatsap
 `whatsapp.enviar_conteudo` exige quando a `origem` é de aviso (`trava_de_horario.PROATIVAS`). Aviso novo passa a hora do
 evento; origem nova de aviso entra em `PROATIVAS` (`tests/test_trava_de_horario.py` varre o código e reprova). A resposta
 ao que a pessoa perguntou não passa pela trava. O aviso que esperava a próxima mensagem da pessoa (automações) vence em
-1 h, não mais em 24 h. E "skid DESARMADO agora" só com sol na usina: outro skid medindo energia agora.
+1 h, não mais em 24 h. E "skid DESARMADO agora", de dia ou de noite, só com o skid sem gerar desde o trip (o histórico de
+5 min do relé, `diagnostico._gerou_depois`): o que gerou depois foi religado, mesmo sem a linha de limpeza; a tensão do
+relé não prova nada (ele mede do lado da rede).
 
 **Strings que a equipe já conhece** (dono, 25/11/2026: "o inversor 13 possui uma string a menos … a resposta da
 diferença de geração entre inversores seria a mesma, porém ele ia dizer que falta uma string e, se tivesse, geraria X e

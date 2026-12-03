@@ -92,9 +92,13 @@ de noite ela é fresca e é zero.
   da Meta não aceitam chamada sem a hora; um teste varre o código e reprova o aviso que não a passa.
 - A resposta a uma pergunta da pessoa não passa pela trava: ela pediu (o que aconteceu de manhã é uma resposta
   certa à tarde), e a resposta diz a hora do acontecimento e a fonte (lição 2).
-- "Skid DESARMADO agora" só com SOL na usina: outro skid medindo energia agora (acima de 50 kW). De noite o zero de
-  todos não prova nada. O trip da madrugada aparece de manhã pela regra 1 (o skid que não ligou, com o trip das 12 h
-  antes), com a hora da parada.
+- "Skid DESARMADO agora", de dia ou de noite (o dono, 03/12: "pode acontecer desligamento de madrugada sim. A energia
+  não acaba à noite?"): o trip que não limpou, o relé lido agora sem energia passando e o skid que NÃO GEROU depois do
+  trip (o histórico de 5 min do próprio relé, acima de 50 kW). O skid que gerou depois do trip foi religado: o trip
+  passou, mesmo sem a linha de limpeza (os 51-2 de Porto Ferreira, de volta logo depois: SKID-02 com 518 kW às 09:55).
+  A tensão do relé não prova nada: ele mede do lado da rede (Pirapozinho, 12–13/11: 7,8 kV a noite toda com os Skids 1
+  e 2 desarmados desde 22:48 e 23:05, gerando só depois do rearme das 07:34). Sem o histórico, vale só o trip de até
+  1 h, que é a notícia por si.
 - Ao nascer do sol, a usina muda desde a véspera ainda avisa: o evento do "sem comunicação" é a 1ª volta do dia que a
   viu com sol, não o último dado da noite.
 
@@ -121,6 +125,6 @@ flowchart TD
 
 **Regra:** `services/trava_de_horario.py` (`LIMITE`, `PROATIVAS`), o `evento_em` de cada aviso
 (`Achado.evento_em`, `AvisoDeParada`, `AvisoDeTracker`, `AvisoSemComunicacao`, `motor.Evento`), os três envios e a
-regra 3 do `diagnostico.py` (`com_sol`).
-**Teste:** `bff/tests/test_trava_de_horario.py` (o pôr do sol de 02/12 e as duas camadas; tirar a trava de qualquer
-ponto reprova um teste).
+regra 3 do `diagnostico.py` (`_gerou_depois`).
+**Teste:** `bff/tests/test_trava_de_horario.py` (o pôr do sol de 02/12, o desligamento de madrugada e as duas
+camadas; tirar a trava de qualquer ponto reprova um teste).
