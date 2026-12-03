@@ -95,6 +95,8 @@ O Renan: "eu quero que equipamentos chaves tenham um cadastro único [no GS], e 
 equipamento e acrescenta características que são específicas daquela plataforma … deixa salvo para ele [o Gabriel] ver
 depois". O plano está em `docs/CADASTRO_UNICO_EQUIPAMENTOS.md`: o retrato de hoje dos cinco sistemas (com os números
 de produção), o modelo em três camadas (o seu GD por posição fica como está; entram a unidade física e a instalação),
-acessos e parâmetros, os fluxos, a tela, a migração e as fases com chave. Nada foi implementado.
+acessos e parâmetros, os fluxos, a tela, a migração e as fases com interruptor. Nada foi implementado. Passou por
+três avaliadores independentes (nota final 9). Versão para ler no celular, gerada do mesmo arquivo:
+https://claude.ai/artifact/Ex5Q9VMfbYCWHkR3FzALBp (privada; o Renan compartilha). Se divergirem, vale o arquivo.
 **Pronto quando:** você leu e respondeu as decisões do §8 "Para o Gabriel" (as do Renan ele responde), ou apontou o
 que no plano não fecha com o mw-api e o mw-core.

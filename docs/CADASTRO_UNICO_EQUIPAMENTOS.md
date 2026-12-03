@@ -260,7 +260,9 @@ Um gateway ABS de uma usina hoje aparece:
   - câmera, NVR, central de alarme, sirene;
   - controlador e gateway de tracker;
   - disjuntor, seccionadora, painel e iluminação, só como posição (sem cadastro comum): são os alvos do mapa de I/O,
-    junto com o relé e o transformador, que já têm GD.
+    junto com o relé e o transformador, que já têm GD. No meuPlano, disjuntor e seccionadora têm par (`disjuntor_mt`,
+    `disjuntor_bt`, `chave_seccionadora_mt`, `chave_seccionadora_bt`); painel e iluminação não têm tipo lá e nascem na
+    F1 (o `quadro_eletrico` de lá é agrupamento, não o painel).
 
   Os que já existem continuam (transformador, inversor, string, relé, estação, medidores, caixa de string, gateway).
   - O relé de temperatura segue no tipo `rele`, como o meuWatt já manda: o tipo do relé (proteção, temperatura) é
@@ -332,7 +334,7 @@ Esta tabela é o que impede o bug de troca do meuPlano.
 
 - **Regra do Renan:** tem acesso ou tem parâmetro → é comum (com a definição de acesso do §1).
 - **No catálogo, cada tipo diz se é comum por padrão**; quem cadastra pode mudar na caixa de marcar "comum".
-- **Comuns:** os tipos da lista do §3.1, menos transformador e string.
+- **Comuns:** os tipos da lista do §3.1, menos transformador, string, disjuntor, seccionadora, painel e iluminação.
 - **Não comuns:**
   - os passivos: transformador, disjuntor, chave, cabo, TP/TC, para-raios, ventilador, abrigo, string FV;
   - o acesso físico: portão, cadeado. Ficam no meuPlano e não entram na importação.
@@ -582,7 +584,8 @@ O sistema apaga o específico dele. O registro comum fica, e o que os outros sis
 
 | Sincronização de hoje | Para na fase |
 |---|---|
-| `meuwatt_ips` e `meuwatt_io` do meuPlano (IP, DNS e I/O vindos do meuWatt) | F6 do meuPlano |
+| `meuwatt_ips` do meuPlano (IP e DNS vindos do meuWatt) | F6 do meuPlano |
+| `meuwatt_io` do meuPlano (o I/O vindo do meuWatt) | quando o `MAPA_IO_NO_GS` ligar (§6.7) |
 | A cópia de câmeras do meuGuarda para o meuPlano, a cada 30 min | F6 do meuGuarda |
 | As Ligações do helper, copiadas do meuPlano à mão | F6 do helper (a tela passa a ler e gravar no GS) |
 | `SEMENTES` e os demais dados fixos no código do helper | F8 (ver §6.7) |
@@ -646,7 +649,7 @@ casa, `tests/test_fases_desligadas.py`).
 | Fase | O quê | Dono | Interruptor | Prova | Volta |
 |---|---|---|---|---|---|
 | F0 | Decisões (§8) e o mockup da tela, para o Renan aprovar antes de qualquer bastidor | Renan e Gabriel | — | este documento respondido e o mockup aprovado | — |
-| F1 | Catálogo, equipamento e instalação no GS (tabelas e API, sem tela); os tipos novos e o sistema dono de cada um (§3.1); as equivalências de tipos e de organizações; a referência do meuGuarda; no `CONTRATO_SISTEMAS.md`, a regra nova de posição e a rota de parâmetros; importar o catálogo do meuPlano | GS | `EQUIPAMENTOS` | rodar a importação de novo não duplica; contagens iguais às do meuPlano | desligar o interruptor |
+| F1 | Catálogo, equipamento e instalação no GS (tabelas e API, sem tela); os tipos novos e o sistema dono de cada um (§3.1); as equivalências de tipos e de organizações; a referência do meuGuarda; no `CONTRATO_SISTEMAS.md`, a regra nova de posição, a rota de parâmetros e a das instalações que mudaram (o cursor da cópia do meuPlano), com a mesma estreiteza das outras rotas da porta da máquina; importar o catálogo do meuPlano | GS | `EQUIPAMENTOS` | rodar a importação de novo não duplica; contagens iguais às do meuPlano | desligar o interruptor |
 | F2 | **Antes da primeira senha:** backup cifrado do banco do GS e prova de restauração (como as do meuPlano), com a chave do cofre no Vaultwarden. **Depois:** o cofre de acessos e o `gs_revelacoes` | GS | `EQUIPAMENTOS_ACESSOS` | a restauração prova o cofre; testes: máquina não lê senha, outra empresa recebe 404, revelar sem a sessão da pessoa é recusado, toda revelação fica registrada e não se altera | desligar |
 | F3 | Tela oem-gs › Equipamentos e a do catálogo (lista, filtros, detalhe, clonar, "a confirmar"), iguais ao mockup aprovado na F0 | GS (painel) | a mesma da F1 | print da tela de verdade com dado real (regra do Renan de 02/12/2026) e o avaliador independente com nota ≥ 9 | desligar |
 | F4 | Importação: relatório em ensaio → "a confirmar" → gravar, uma usina por vez; liga a reconciliação diária | GS e cada terminal; o meuGuarda só depois de conversar com o terminal CFTV | `EQUIPAMENTOS_IMPORTACAO` (a importação e a reconciliação) | relatório de cada usina sem divergência aberta | a importação só acrescenta; apagar o importado |
