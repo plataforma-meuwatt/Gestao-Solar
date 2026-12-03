@@ -3767,5 +3767,193 @@
       "leituras_usina"
     ],
     "origem": "log #794"
+  },
+  {
+    "frase": "Oi",
+    "espera": [],
+    "origem": "log #83"
+  },
+  {
+    "frase": "Bom dia",
+    "espera": [],
+    "origem": "log #839"
+  },
+  {
+    "frase": "opa",
+    "espera": [],
+    "origem": "log #792"
+  },
+  {
+    "frase": "Monte um grafico da temperatura do trafo 2 de pirapozinho do dia de hoje",
+    "espera": [
+      "grafico_de_series"
+    ],
+    "origem": "log #545"
+  },
+  {
+    "frase": "me de o grafico de geração dos inversores de ibitinga, me de as tensões dos ivnersores e a corrente CA dos inversores, eu acho que desligou e quero um pacote de dados",
+    "espera": [
+      "grafico_de_series",
+      "grafico"
+    ],
+    "origem": "log #846"
+  },
+  {
+    "frase": "Onde eu adiciono as fotos no check-list?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #690"
+  },
+  {
+    "frase": "limpar trips de porto ferreira",
+    "espera": [
+      "usina_helper",
+      "reles"
+    ],
+    "origem": "log #695"
+  },
+  {
+    "frase": "qual a sennha geralmente instalada nos loggers da huawei? me faça a lista com todas e me envie aqui",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #784"
+  },
+  {
+    "frase": "nao pedi senha padrao eu pedi senhas •••• no meuplano",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #785"
+  },
+  {
+    "frase": "algum tracker travado?",
+    "espera": [
+      "procurar_consulta"
+    ],
+    "origem": "log #790"
+  },
+  {
+    "frase": "Bot, pare de destravar automaticamente os trackers de Ibitinga",
+    "espera": [
+      "minhas_automacoes"
+    ],
+    "origem": "log #791"
+  },
+  {
+    "frase": "faça a retirada de equipamentos: Weligton retirou megometro, multitest, camera termica, multimetro, miliohmetro, ontem e tem previsão de devolução em 23/12",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #795"
+  },
+  {
+    "frase": "Quais strings estão apresentaram defeito ou anomalia nas UFVs Ibitinga e Ouro Fino?",
+    "espera": [
+      "leituras_usina",
+      "problemas_conhecidos"
+    ],
+    "origem": "log #802"
+  },
+  {
+    "frase": "os rels estao ligados?",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #819"
+  },
+  {
+    "frase": "criar pendencia de porto ferrreira:\nAcionar setta ou siemens devido aos infinitos repiques do dj de media, e por parametros nao consigos sanar",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #833"
+  },
+  {
+    "frase": "🎙️ Oi, como que tá os relés de proteção aqui de Tietê?",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #836"
+  },
+  {
+    "frase": "Qual o motivo das perdas de geração?",
+    "espera": [
+      "gemeo",
+      "paradas"
+    ],
+    "origem": "log #842"
+  },
+  {
+    "frase": "O que aconteceu com Ibitinga? Qual a falha dos inversores? Tem tensão no relé de proteção?",
+    "espera": [
+      "diagnostico_usina",
+      "reles"
+    ],
+    "origem": "log #843"
+  },
+  {
+    "frase": "Qual o ststus dos reles",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #845"
+  },
+  {
+    "frase": "qual a tensão do rele de ibitinga",
+    "espera": [
+      "usina_helper"
+    ],
+    "origem": "log #849"
+  },
+  {
+    "frase": "por favor, leia o relé de proteção do skid 1 de ibitinga e me devolva a leitura recebida",
+    "espera": [
+      "usina_helper"
+    ],
+    "origem": "log #851"
+  },
+  {
+    "frase": "destrave os trackers de ibitinga e me retorne se deu certo",
+    "espera": [
+      "usina_helper"
+    ],
+    "origem": "log #853"
+  },
+  {
+    "frase": "Leia o relé de proteção da skid 1 de pereiras",
+    "espera": [
+      "usina_helper"
+    ],
+    "origem": "log #856"
+  },
+  {
+    "frase": "qual o usuario e senha do logger de pereiras",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #857"
+  },
+  {
+    "frase": "comoi estao os reles de porto ferreira, me tensao deles",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #858"
+  },
+  {
+    "frase": "Esse contato que te mandei agora é do Ryan, para a UFV Pereiras\nEle pode resolver desde casos simples até casos mais avançados",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #629"
+  },
+  {
+    "frase": "Salve o Ryan para Pereiras e o Márcio para Ibitinga",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #633"
   }
 ]
