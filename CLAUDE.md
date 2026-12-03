@@ -102,7 +102,8 @@ Gestao Solar/            ← o repositório Git é aqui, na raiz
 ├── COMO_CONTINUAR.md   retrato de 16/09/2026 (histórico; o código vence)
 └── docs/         ARQUITETURA · CONTRATO_API · TELAS · DECISAO_IDENTIDADE · PROMPT_DESIGNER
                   entre sistemas: CONTRATO_SISTEMAS · CONTRATO_PASSE · CONTRATO_FICHAS (fichas dos
-                  dispositivos, fase 6) · USINA_NASCE_NO_GS (GS = cadastro mestre) · MULTIEMPRESA
+                  dispositivos, fase 6) · USINA_NASCE_NO_GS (GS = cadastro mestre) · MULTIEMPRESA ·
+                  CADASTRO_UNICO_EQUIPAMENTOS (plano de 03/12/2026, não implementado)
                   por assunto: BAIXAR_DADOS (exportação .xlsx: `api/v1/exportacao.py`, tela
                   `/usinas/:id/energia/dados` do portal) · LIVRO_DO_BOT · PLANO_ASSISTENTE_GS ·
                   PLANO_WHATSAPP_* · ROTEIRO_DE_TESTES · PENDENCIAS_GABRIEL

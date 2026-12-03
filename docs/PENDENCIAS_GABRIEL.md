@@ -89,3 +89,12 @@ telas não se apagam mais —, e o 7SR10 que calou no barramento (ou respondeu s
 uma vez no fim da fila e herda a leitura boa anterior por 90 s, dito com a hora.
 **Pronto quando:** você conferiu o unifilar de Ouro Fino no `dev-helper.gestao.solar` e deu o OK para levar a 2.51.13 à
 main (a promoção é pelo Renan).
+
+## 10. Cadastro único de equipamentos: ler o plano e responder as decisões (03/12/2026)
+O Renan: "eu quero que equipamentos chaves tenham um cadastro único [no GS], e cada sistema depois gerencia esse
+equipamento e acrescenta características que são específicas daquela plataforma … deixa salvo para ele [o Gabriel] ver
+depois". O plano está em `docs/CADASTRO_UNICO_EQUIPAMENTOS.md`: o retrato de hoje dos cinco sistemas (com os números
+de produção), o modelo em três camadas (o seu GD por posição fica como está; entram a unidade física e a instalação),
+acessos e parâmetros, os fluxos, a tela, a migração e as fases com chave. Nada foi implementado.
+**Pronto quando:** você leu e respondeu as decisões do §8 "Para o Gabriel" (as do Renan ele responde), ou apontou o
+que no plano não fecha com o mw-api e o mw-core.

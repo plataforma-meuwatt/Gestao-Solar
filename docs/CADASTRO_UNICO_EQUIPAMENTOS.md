@@ -1,0 +1,565 @@
+# Cadastro único de equipamentos no GS: plano (03/12/2026)
+
+> O Renan, 03/12/2026: "Assim como a gente fez um login único, através da Gestão Solar, eu quero que equipamentos
+> chaves tenham um cadastro único. E cada sistema depois gerencia esse equipamento e acrescenta características que são
+> específicas daquela plataforma." … "O que é comum? Praticamente tudo que tem acesso e tudo que tem parâmetro." …
+> "Tudo que está rodando hoje em produção [vai] para a Gestão Solar, e tudo que for cadastrado daí para frente vai sair
+> certo." … "Não sei se o Gabriel já fez, está fazendo, mas eu quero planejar. Deixa salvo para ele ver depois."
+
+**Resposta curta à dúvida do Renan:** o cadastro único não existe e nada sobre ele está em andamento. Conferido em 03/12:
+nenhum branch nem PR aberto sobre isso no GS, no meuPlano, no mw-api, no helper ou no meuGuarda.
+
+O que o Gabriel construiu de 26/11 a 01/12, tudo na main, é a **base** deste plano:
+- o número GD por posição (`gs_device_links`);
+- os nascimentos;
+- as fichas.
+
+**O plano não muda o que o GD significa.** Ele acrescenta o que falta: o aparelho físico, o catálogo, os acessos e os
+parâmetros. Este documento serve para decidir e executar em fases. Nada dele foi implementado.
+
+---
+
+## 1. O pedido, em regras
+
+1. **Um cadastro no GS** para todo equipamento **comum**, isto é, que tem **acesso** (usuário, senha, página web) ou
+   **parâmetro** (rede: RS-485, IP, porta, DNS, endereço Modbus, protocolo). Ali ficam marca, modelo, acessos e
+   parâmetros, uma vez só.
+2. **Cada sistema acrescenta só o que é dele:**
+   - meuWatt: a leitura e o coletor;
+   - meuPlano: a gestão do ativo (OS, plano, estoque, garantia);
+   - helper: o driver e o comissionamento;
+   - meuGuarda: o vídeo e a detecção.
+3. **Qualquer sistema cadastra**, com a caixa de marcar "comum". **Antes de cadastrar, procura o que já existe**: o
+   meuPlano ao montar a árvore, o helper ao comissionar.
+4. **O passivo não é comum.** O transformador é só transformador; o que se lê dele (o relé, o sensor, o gateway) é comum.
+5. **ID único por equipamento**, ligado a usina e proprietária, que **se desvincula e muda de lugar**.
+6. **Uma tela no GS**: lista com filtros, tipos e categorias, clonar, e o detalhe de cada equipamento.
+7. **Migrar tudo o que roda hoje**; o que vier depois já nasce no modelo novo.
+
+---
+
+## 2. Hoje (levantamento de 03/12/2026)
+
+### 2.1 Números de produção
+
+Contados em 03/12/2026, só leitura. Fontes:
+- **meuPlano:** o banco da KingHost.
+- **meuWatt:** a API, com o token do Renan, rota `commissioning/devices` de cada usina. Os gateways vêm da lista que o
+  próprio meuWatt manda ao índice do GS.
+- **GS:** o banco do GS.
+- **helper:** o `drafts.db` de produção, na VM do Gabriel (srvmwhelpoer).
+- **meuGuarda:** os documentos (o inventário de 11/11 e o CLAUDE.md de 15/11). Não consultei o banco.
+
+"Não medido" é o que não deu para contar sem ler segredo.
+
+| | meuPlano | meuWatt | meuGuarda | helper (produção) | GS (índice) |
+|---|---|---|---|---|---|
+| Usinas com cadastro | 22 | 6 | 5 com câmeras | 6 em cache | 6 |
+| Gateways | 42 nós (39 com unidade) | 26 na tabela `gateways` + 18 projeções do ABS em `relays` | — | só os do meuWatt | 26 |
+| Relés de proteção | 31 (+16 de temperatura) | 36 | — | — | 36 |
+| Inversores | 82 | 66 vagas | — | — | 66 |
+| Medidores | 15 `medidor_energia` | 12 SSU + 3 multimedidores | — | — | 12 SSU |
+| Estações | não aparece entre os tipos | 2 | — | — | 2 |
+| Dataloggers / SmartLogger | 22 | não é entidade (é o par ip:porta do trafo) | — | 6 SmartLogger com senha | — |
+| Caixas de string | — | 12 | — | — | — |
+| Nobreak | 31 | 1 | — | — | — |
+| Roteadores / switches | 28 / 43 | — | — | — | — |
+| Câmeras / NVR / central | 120 câmeras (nós) | — | 97 câmeras no ar (15/11), 5 NVRs, 1 central (Pereiras) | — | — |
+| Trackers | 64 nós | 1 gateway de tracker | — | 2 configurações | — |
+| Strings (passivo, só árvore) | 1.533 | — | — | — | 1.211 |
+| Acessos guardados | 17 entradas em 15 equipamentos, 14 senhas | `plant_logger_credentials`: não medido (a rota devolve as senhas decifradas) | 24 senhas | 6 (SmartLogger) | 0 (proibido) |
+| Catálogo | 54 marcas, 11 famílias, 96 modelos, 73 tipos | `src/equipment/registry.py` (no código) | tabela `modelos` | 17 drivers | — |
+
+O que esses números dizem:
+- **O meuPlano tem a melhor ESTRUTURA de acessos e parâmetros, mas poucos DADOS:** 17 acessos em 15 equipamentos. A
+  maior parte das senhas está fora dele:
+  - no meuGuarda (24);
+  - no helper (6);
+  - no meuWatt (por usina, não por aparelho);
+  - no Vaultwarden, fora dos sistemas.
+- **O meuWatt tem os parâmetros de comunicação que valem**, porque são os que o coletor lê agora, nas 6 usinas
+  monitoradas.
+- **O índice do GS cobre 6 usinas; o meuPlano tem 22.** Importar só pelo meuWatt deixaria 16 usinas de fora. É a mesma
+  lição do inventário de usinas, em que 11 de 17 ficavam invisíveis.
+- **Chaves no GS em produção:**
+  - `NASCIMENTOS`, `FICHAS_GRAVAR` e `FICHAS_LER` estão ligadas (`ENV` do `bff/Dockerfile`);
+  - `FICHAS_SISTEMAS` não tem variável, então vale o padrão (`meuwatt,meuplano`);
+  - os laços do meuWatt para o GS (índice, nascimentos, fichas) estão rodando: o log da API do GS mostra as chamadas.
+
+### 2.2 O caso do gateway ABS: o mesmo aparelho em até 17 lugares
+
+Um gateway ABS de uma usina hoje aparece:
+
+**No helper, em até 11 lugares, com ids diferentes:**
+- a linha de `relays` (modelo `abs-eth-io`);
+- o inferido `ip:porta`;
+- `config.gateways` (ex.: `pira-244`);
+- os dados fixos no código (`SLUG_ENRICHMENT`, `KnownTarget`, `KNOWN_BIT_MAPS`);
+- `abs_boxes`, pelo IP da caixa, que é diferente do IP do proxy;
+- `ligacoes` (`hg:`);
+- `local_devices`;
+- o rascunho (`breaker_io`);
+- o `gateways.json` do proxy;
+- `tracker_conf`;
+- o SmartLogger derivado.
+
+**No meuWatt, em 4 lugares:**
+- a tabela `gateways`: é o `gw:<id>` que vai ao GS. O Gabriel decidiu isso em 27/11 (`src/gs_device_link.py`);
+- a projeção em `relays`: é o id que o controle, o io-config, as leituras e o mapa usam;
+- a configuração de campo (`plant_commissioning_configs`);
+- o `gateways.json` do proxy.
+
+**No meuPlano**, como o nó `gateway` (com `equipment_gateways` e as portas RS-485).
+
+**No GS**, como o GD da posição.
+
+É exatamente o que o Renan descreveu: "não faz sentido ter isso guardado em todos os lugares e ficar sincronizando".
+
+### 2.3 Por sistema
+
+**meuPlano** (`backend/app/models/meuacesso.py`, rotas em `/api/v1/meuacesso`)
+- **Três coisas separadas:**
+  - a **posição** (`nodes`: árvore por `parent_id`, `type_code`, `code`);
+  - a **unidade física** (`equipments`: modelo, série, situação INSTALLED/STOCK/REPAIR/WARRANTY/SCRAPPED, dono);
+  - o **histórico** (`equipment_installations`, uma unidade ativa por nó, garantido no banco).
+- **Catálogo:** `marcas` → `model_families` → `equipment_models`, com escopo global, de empresa ou de usinas
+  (`marcas.owner_id`, `equipment_model_usinas`). Os tipos ficam em `node_types`, com categoria e `FIELD_SCHEMAS`.
+- **Acessos** (`access_entries`/`access_fields`):
+  - chave-valor, com o segredo no Supabase Vault (a coluna guarda o UUID);
+  - níveis L1–L5; revelar exige permissão e fica registrado (`access_reveal_log`);
+  - o acesso de fábrica fica no modelo e é herdado.
+- **Cofre da empresa:** separado dos acessos, em `password_entries`.
+- **Parâmetros** (`param_entries`/`param_fields`):
+  - versionados (quem, quando, o que substituiu);
+  - IP e DNS na categoria "Rede";
+  - RS-485 como barramento: `equipment_rs485_ports` no mestre e o slave id na ligação (`network_links`).
+- **Ligações de rede entre nós** (`network_links`): fibra 29, ethernet 155, PLC 20, RS-485 94.
+- **Bug de troca:** `POST /nodes/{id}/equipment/swap` leva parâmetros e (com `clone_credentials`) acessos. Deixa presos
+  na unidade velha: RS-485, I/O, portas ETH, `gateway_id` e o vínculo do meuWatt (`meuwatt_vinculos`, que aponta para a
+  UNIDADE).
+- **Ligações com os outros sistemas:**
+  - GS: `nodes.gs_device_id`, só em inversores e strings (1.228 nós);
+  - meuGuarda: `meuguarda_vinculos` (câmera ↔ nó; hoje 0 linhas);
+  - meuWatt: `meuwatt_vinculos` (98, chave do aparelho ↔ unidade), que só anda do meuWatt para o meuPlano. O
+    `services/meuacesso/meuwatt_ips.py` traz IP e DNS do meuWatt e já sabe separar o IP do proxy do ABS do IP do
+    próprio aparelho.
+
+**meuWatt** (`mw-api`; as tabelas-base são do esquema do mw-core, do Gabriel)
+- **Cada tipo tem a sua tabela com o endereço:**
+  - `inverter_slots`: ip e slave; a porta vem de `transformers.port_logger`;
+  - `relays`;
+  - `gateways`, o modelo de parâmetros mais completo: `physical_ip`, `redirected_ip`, `exposed_port`, `dial_in_port`,
+    `baud_rate`, `data_format`, `modbus_mode`, `timeout_ms`, `user_login`;
+  - `weather_stations`, `ssu_readers`, `combiner_boxes`, `energy_meters`, `ups_devices`, `tracker_gateways`.
+- **A configuração do coletor vem de `GET /config/plants/{slug}`** (`src/plant_config/service.py`). O coletor também
+  chama outras rotas, como a fila de comandos e a de versão.
+- **Troca de unidade só existe para inversor:** `inverter_assignments`, as `serial_mismatches` do coletor e
+  `swap_inverter`.
+- **Senhas:**
+  - `plant_logger_credentials` é por USINA (chave-valor), não por aparelho, e inclui login de portal (iSolarCloud);
+  - a comunidade SNMP fica em texto.
+- **O que o helper usa:** lê `GET /plants/{slug}/commissioning/devices` e grava a configuração de campo
+  (`PUT /plants/{slug}/commissioning/config`, um JSON por usina com versão e lista de autorização).
+- **O que vai para o GS:**
+  - `gs_device_ids` (ref → GD);
+  - os laços do índice, dos nascimentos (só `medidor_ssu` e `string`) e das fichas.
+
+**helper** (`mw-modbus-helper`)
+- **A identidade de tudo é o endereço (ip, porta, slave).** Os ids do meuWatt são descartados quando a lista é achatada.
+- **O cadastro do comissionamento nunca sobe.** `POST /api/localdev/add` grava só em `local_devices`; o envio ("fase 2")
+  nunca foi feito, e em produção a tabela está vazia.
+- **Catálogo:** 17 drivers (`devices/*.py`); 6 deles leem a série do próprio aparelho (`electronic_id`).
+- **Única senha de equipamento guardada:** a do SmartLogger (`logger_presets.pass_enc`), cifrada com DPAPI no desktop,
+  Fernet na VM ou em texto puro (`plain`) no desenvolvimento. A proteção térmica a usa sozinha, sem ninguém na tela,
+  para escrever pelo SmartLogger (`core/thermal_guard.py`).
+- **Dados fixos no código:** `SLUG_ENRICHMENT`, `KNOWN_BIT_MAPS`, `SEMENTES`. O CLAUDE.md de lá os chama de "ponte até o
+  cadastro do GS".
+- **Não é um dos sistemas da porta do GS** e não tem chave de máquina. Entra pelo passe da pessoa desde a 2.52.1.
+
+**meuGuarda** (`/root/DEVV/CFTV`, projeto que só se integra por API)
+- **Cadastro:**
+  - câmera, NVR, central e sirene na tabela `cameras` (`tipo`, `protocolo`, `endereco` único por usina, `modelo_id` →
+    `modelos`, posição, direção e abertura, saúde);
+  - a central de alarme tem também `centrais` e `central_aparelhos` (migração 042).
+- **Cofre de senhas** (`senhas`): Fernet, por aparelho ou por usina (VPN, Wi-Fi, PC), com permissões próprias e
+  **registro que não se altera**.
+- **O agente da usina não usa esse cofre:** as credenciais dele ficam em arquivos (`agente.env`, `/root/.segredos/…`).
+- **Ligação com os outros sistemas:**
+  - É um dos sistemas da porta do GS (`MEUGUARDA_CHAVE_INTERNA`), mas só se liga por usina (`usinas.gs_usina_id`); a
+    porta dos dispositivos responde 403 a ele.
+  - O meuPlano copia câmeras e NVRs a cada 30 min (token `mg_pat_`).
+- **Em 02/12, todas as câmeras de Pereiras recusavam as senhas guardadas.** Senha guardada não é senha que funciona.
+
+**GS** (`bff/app/models/plant.py`, a porta da máquina)
+- **`gs_device_links`:** uma linha por **POSIÇÃO** (o GD-000123).
+  - Guarda tipo, pai e a referência de cada sistema (`mw_ref`, `mp_node_id`, `tv_ref`); o que some fica ausente, sem
+    ser apagado.
+  - O GD nunca muda de usina (409).
+  - Hoje só o meuWatt cria posição; o meuPlano só liga nós.
+- **`gs_device_nascimentos`:** o dispositivo que nasce no GS e desce ao meuWatt (só `medidor_ssu` e `string`).
+- **`gs_device_cards`:** as fichas, isto é, os fatos de cada sistema por dispositivo.
+  - **`fichas.PROIBIDAS` recusa IP, porta, slave, senha, usuário e token**, e o contrato diz que endereço de rede nunca
+    viaja.
+- **Tela oem-gs › Usinas › Equipamentos:** por usina, liga os nós do meuPlano com sugestão.
+- **Não há** catálogo, unidade física, acesso nem parâmetro de rede.
+- **Não há rotina nossa de backup nem prova de restauração do banco do GS.** Em `/root/bin` só existem as do meuPlano e
+  do Squeeze.
+
+---
+
+## 3. O modelo
+
+### 3.1 Três camadas, e o GD continua o que é
+
+| Camada | O que é | Onde mora | Número |
+|---|---|---|---|
+| **Posição** | o lugar na usina ("Inv 21 do SKID-02", "gateway ABS do QGBT 1") | `gs_device_links` (existe) | GD-000123 (existe) |
+| **Equipamento** | o aparelho físico, que se move | `gs_equipamentos` (nova) | EQ-000123 (novo) |
+| **Instalação** | qual equipamento esteve em qual posição, de quando a quando | `gs_instalacoes` (nova) | — |
+| **Catálogo** | tipo → marca → família → modelo | `gs_marcas`, `gs_familias`, `gs_modelos` (novas); os tipos são a lista `dispositivos.TIPOS`, ampliada | — |
+
+- **A posição não muda.** O GD segue sendo do lugar, nunca muda de usina e continua sendo a chave das fichas e dos
+  sistemas. Nada do que o Gabriel fez quebra.
+- **Tipos novos na lista de hoje** (`dispositivos.TIPOS`):
+  - nobreak, roteador, switch;
+  - datalogger, módulo de I/O, relé térmico;
+  - câmera, NVR, central de alarme, sirene;
+  - controlador e gateway de tracker.
+
+  Os que já existem continuam (transformador, inversor, string, relé, estação, medidores, caixa de string, gateway).
+- **Quem cria posição (o contrato muda na F1):**
+  - Hoje só o meuWatt cria. O meuPlano passa a criar as posições comuns das usinas que o meuWatt não monitora.
+  - **Quando o meuWatt chegar depois** com uma referência nova para um lugar que já tem GD, ela **não** cria um segundo
+    GD: se casar pelo endereço ou por um vínculo já confirmado, liga ao que existe; se não houver certeza, vai para "a
+    confirmar".
+  - A regra entra no `CONTRATO_SISTEMAS.md`.
+- **"Desvincular e mover" é mexer na instalação, nunca no GD.**
+  - A instalação na posição A fecha, e o equipamento vai para o estoque da empresa ou da proprietária.
+  - Uma nova abre na posição B, que pode ser em outra usina.
+- **Unicidade garantida no banco:** uma unidade ativa por posição e uma posição por unidade. O molde é
+  `equipment_installations` do meuPlano.
+- **Equipamento tem dono:** a **proprietária** (R11) ou a **empresa de O&M**. A usina vem da posição em que ele está
+  instalado.
+
+### 3.2 Cada dado mora num lugar só
+
+Esta tabela é o que impede o bug de troca do meuPlano.
+
+| Dado | Mora em | Por quê |
+|---|---|---|
+| Tipo, marca, família, modelo | Modelo | é do catálogo |
+| Senha e usuário **de fábrica**, parâmetros de fábrica, mapa de registradores (referência) | Modelo | igual em toda unidade daquele modelo; a unidade herda até alguém trocar |
+| IP, máscara, gateway, DNS, porta TCP, endereço Modbus | Posição | é o endereço planejado da rede; o aparelho que entra no lugar recebe o mesmo |
+| O caminho até o aparelho: o IP e a porta por onde a plataforma chega (o proxy do ABS), a porta exposta, a porta de discagem | Posição | é a montagem da rede da usina, não do aparelho |
+| Barramento RS-485 (mestre, baud, paridade, bits, stop) e o endereço de cada escravo | Posição (a ligação) | é a fiação; trocar o aparelho não muda o barramento |
+| Ligação de rede (quem fala com quem, por qual meio) | Posição | idem |
+| Mapa de I/O do gateway (qual contato é qual disjuntor) | Posição | hoje está em três lugares: `plant_commissioning_configs`, `equipment_io_points.mw_chave` do meuPlano e o helper |
+| Ajustes gravados no aparelho (proteção, controle de potência) e as outras seções de parâmetro | Posição | o substituto recebe os mesmos ajustes (o meuPlano já os leva na troca) |
+| Canal no NVR | Posição | idem |
+| Série, MAC, firmware, ano de fabricação, garantia | Equipamento | vai com o aparelho |
+| Senha **trocada** do aparelho | Equipamento | é daquele aparelho; na troca, a tela oferece copiar a do anterior |
+| Leitura, registradores, projeção, coletor, snapshots | meuWatt | específico |
+| OS, plano, estoque, ensaios, ficha técnica, documentos | meuPlano | específico |
+| Driver, religamento, regras térmicas | helper | específico |
+| Stream, detecção, zonas, alarmes, direção e abertura da câmera | meuGuarda | específico |
+
+### 3.3 O que é comum
+
+- **Regra do Renan:** tem acesso ou tem parâmetro → é comum.
+- **No catálogo, cada tipo diz se é comum por padrão**; quem cadastra pode mudar na caixa de marcar "comum".
+- **Comuns:** os tipos da lista do §3.1, menos transformador e string.
+- **Não comuns (passivos):** transformador, disjuntor, chave, cabo, TP/TC, para-raios, ventilador, abrigo, string FV.
+  - Continuam como **posição na árvore** (o GD), porque são pais: o transformador tem os inversores.
+  - Não ganham registro comum de equipamento.
+  - A unidade física deles, quando importa (a série e a garantia do transformador), segue no meuPlano.
+
+### 3.4 Catálogo
+
+- **Semente: o do meuPlano**, com o mesmo escopo de lá. Sem o escopo, o catálogo particular de um cliente apareceria
+  para outro.
+  - 54 marcas, 11 famílias, 96 modelos, 73 tipos;
+  - global, de uma empresa ou de usinas;
+  - com `categoria`, `subcategorias` e `FIELD_SCHEMAS` dos tipos: a categoria é o filtro da tela.
+- **Quem edita:**
+  - a plataforma, no adm-gs, edita o catálogo global;
+  - a empresa, no oem-gs, edita o dela.
+- **Cada modelo ganha a equivalência nos outros sistemas:**
+  - o driver do helper (`huawei_sun2000`, `pextron_urp6000`, `abs_eth_io`…);
+  - o modelo do meuWatt (`src/equipment/registry.py`: `abs-eth-io`, `siemens-7sr10`…);
+  - o modelo do meuGuarda (tabela `modelos`).
+- **Cada sistema continua dono do que é específico do modelo:** o mapa de registradores no driver do helper, o alcance
+  da câmera no meuGuarda.
+
+### 3.5 Acessos (segredos) e parâmetros (não segredos)
+
+> **Decisão do Renan que inverte uma regra deliberada do Gabriel.**
+> - Hoje `fichas.PROIBIDAS` recusa IP, porta, slave e senha, e o contrato diz que endereço de rede nunca viaja ao GS.
+> - A regra existia porque a ficha é lida por máquina e por qualquer um da equipe, sem nível nem registro.
+> - **As fichas continuam proibidas para isso.** O cadastro novo é um canal separado, com a proteção abaixo.
+
+**Três tipos de senha, três destinos**
+
+| Senha | Exemplos | Destino |
+|---|---|---|
+| Do aparelho | página web do gateway, NVR, câmera, SmartLogger, comunidade SNMP | cofre do GS, no equipamento (a de fábrica, no modelo) |
+| Da usina | VPN, Wi-Fi, PC da usina (no meuGuarda, a linha de `senhas` sem câmera) | cofre do GS, na usina |
+| De portal e da empresa | o login do iSolarCloud (`plant_logger_credentials`), o cofre da empresa do meuPlano (`password_entries`) | **ficam onde estão**; não são de equipamento |
+
+**Como o cofre funciona**
+- **Cifra:** chave própria, separada da `GS_ENCRYPTION_KEY` dos tokens, com cópia no Vaultwarden.
+- **Campos tipados:**
+  - categoria (web, SSH, SNMP, Wi-Fi, VPN, Modbus com senha);
+  - rótulo, usuário, senha (segredo), URL/porta, observação;
+  - **nível** (L1–L5);
+  - **`conferida_em`/`conferida_por`**: a última vez que alguém confirmou que a senha funciona.
+- **O nível de cada pessoa** passa a morar no cadastro dela no GS. Na ligação com o meuPlano ele vem do
+  `app_users.nivel_acesso`, e depois o gerente o muda em oem-gs › Usuários.
+- **Revelar:**
+  - só na tela do GS ou com a sessão da própria pessoa vinda de um sistema (`X-Sessao-GS`), **sem a transição de 60 dias**
+    de `interno_sistemas.pessoa()`. O molde é `api/v1/interno_caixa.py`;
+  - cada revelação é **uma linha em `gs_acessos`** (o Registro de acessos), sem juntar repetidas;
+  - `gs_acessos` ganha um gatilho no banco que impede alterar ou apagar.
+- **Nenhuma máquina lê senha do GS. Sem exceção.**
+  - **O helper** lê do GS com a sessão da pessoa que está na tela (ele já entra pelo passe). Nenhum helper recebe
+    chave de máquina: ele roda nos PCs de campo, e uma chave dentro dele valeria para quem copiasse o programa.
+  - **O que o helper faz sozinho** (a proteção térmica escreve pelo SmartLogger sem ninguém na tela) segue com a cópia
+    cifrada dele (`logger_presets`), que a pessoa grava ao configurar.
+  - **O agente do meuGuarda**, do mesmo jeito, segue com as credenciais dele nos arquivos da instalação.
+  - O cofre do GS é a fonte para as pessoas; as cópias das máquinas são gravadas por uma pessoa, nunca puxadas.
+
+**Parâmetros**
+- **Bloco de rede tipado, por interface:**
+  - Ethernet: IP, máscara, gateway, DNS, porta;
+  - RS-485: o barramento (mestre, baud, paridade, bits, stop) e o endereço de cada escravo, na ligação;
+  - Modbus TCP: porta e endereço Modbus;
+  - SNMP: versão (a comunidade é senha e vai para acessos);
+  - RTSP/ONVIF: porta e caminho;
+  - canal do NVR.
+- **O resto vai em seções livres e versionadas.** O molde é o `param_entries` do meuPlano.
+- **A chave da máquina lê parâmetros**, porque o coletor do meuWatt precisa do endereço.
+
+### 3.6 Identidade: parar de sincronizar
+
+- **Todo sistema guarda os números do GS** ao lado do registro dele: o GD da posição e o EQ do equipamento.
+- **Ninguém mais se identifica por IP:porta:slave.** O IP vira atributo. É isso que acaba com a sincronização.
+- **Por sistema:**
+  - **meuWatt:** já tem `gs_device_ids` (ref → GD). Ganha o EQ nas unidades (`inverter_assignments` primeiro).
+  - **meuPlano:** `nodes.gs_device_id` hoje só existe em inversor e string; passa a existir em todos os comuns.
+    `equipments` ganha `gs_equipamento_id`. **O vínculo do meuWatt passa da unidade para a posição**, o que fecha o
+    bug da troca.
+  - **helper:** guarda GD e EQ junto de cada registro local, e os ids `gw:`, `hg:` e `rl:` passam a apontar para o GD.
+    Ele lê e grava no GS com a sessão da pessoa, nunca com chave de máquina.
+  - **meuGuarda:** já é sistema da porta. A tabela `cameras` ganha `gs_device_id`, e a porta dos dispositivos, que hoje
+    responde 403 a ele, passa a aceitá-lo para gravar só a própria coluna.
+
+---
+
+## 4. Fluxos
+
+**4.1 Cadastrar em qualquer sistema**
+1. **Procurar antes.** A posição e a unidade se casam separadas.
+   - **A posição**, nesta ordem:
+     1. os vínculos que uma pessoa já confirmou (`meuwatt_vinculos`, `meuguarda_vinculos`, `nodes.gs_device_id`);
+     2. o lugar na árvore;
+     3. a usina com o endereço.
+   - **A unidade:** pela série lida do aparelho.
+   - **Nunca casar só pelo nome.**
+   - **Que endereço comparar:** o meuWatt guarda o endereço por onde o coletor chega (o proxy do ABS, um IP para vários
+     aparelhos em portas diferentes); o meuPlano guarda o IP do próprio aparelho, com o endereço Modbus na ligação
+     RS-485. A regra de converter um no outro já existe em `services/meuacesso/meuwatt_ips.py` do meuPlano.
+   - O resultado é "já existe → vincular" ou "não existe → criar".
+2. **Criar:**
+   - tipo do catálogo (o "comum" vem marcado pelo tipo; a caixa de marcar muda);
+   - modelo e posição (o pai na árvore);
+   - parâmetros;
+   - acessos (opcional, com nível).
+3. O GS devolve o GD e o EQ. O sistema guarda só o seu específico.
+4. **Parecido mas não igual** (mesmo IP com outro endereço Modbus, mesma série em outra usina): vai para "a confirmar",
+   o padrão do `USINA_NASCE_NO_GS.md`. O gerente decide se é o mesmo, outro ou descarta.
+
+**4.2 meuPlano monta a árvore puxando do GS**
+Ao criar um nó comum, a tela lista os equipamentos do GS daquela usina que ainda não têm nó ("já existem: puxar").
+
+**4.3 helper: o comissionamento cria no GS**
+- O equipamento comissionado vai ao GS com a **prova**: o endereço respondeu e a série foi lida pelo `electronic_id` do
+  driver, sem digitar.
+- Substitui o `local_devices`, que nunca subia.
+
+**4.4 Troca de aparelho**
+- **A posição fica:** endereço, ligações, ajustes e o vínculo do meuWatt.
+- **A unidade sai** (estoque, reparo, garantia ou sucata) e **entra outra**, com série nova.
+- **Quem percebe propõe a troca:** o meuWatt (`serial_mismatches`) ou o helper (a série lida).
+- A senha da unidade anterior é copiada se a pessoa quiser.
+
+**4.5 Mover entre usinas e entre empresas**
+- **Na mesma empresa:** desinstalar da posição A (o equipamento vai para o estoque) e instalar na posição B. O GD de A e o
+  de B não mudam; o EQ muda de posição, e o histórico guarda as duas.
+- **Para outra empresa ou outra proprietária:**
+  - o histórico de instalações fica com o equipamento, sem os detalhes que eram da empresa anterior;
+  - **as senhas não atravessam:** o equipamento chega à empresa nova sem senha guardada e com "acesso não conferido".
+    A empresa anterior perde o acesso a ele.
+
+**4.6 Desvincular de um sistema**
+O sistema apaga o específico dele. O registro comum fica, e o que os outros sistemas guardam não muda.
+
+---
+
+## 5. A tela do GS: oem-gs › Equipamentos
+
+- **Lista geral**, de todas as usinas da empresa:
+  - filtros: usina, tipo, categoria, marca/modelo, situação, sistema que usa, "acesso não conferido" e "sem posição";
+  - busca por série, IP ou nome.
+- **Detalhe:**
+  - Identificação: tipo, modelo, série, MAC, firmware, dono;
+  - Posição: onde está e o histórico de instalações;
+  - Parâmetros (rede), com a fonte e a data de cada campo importado;
+  - Acessos: revelar com nível, com registro;
+  - **Sistemas**: o que cada um tem dele (o meuWatt lê, o meuPlano gerencia, o helper comissionou, o meuGuarda grava);
+  - Fichas (já existem) e Histórico.
+- **Ações:**
+  - novo, a partir do catálogo;
+  - **clonar**: copia modelo e parâmetros de fábrica, sem série nem IP;
+  - instalar, trocar, mover, dar baixa;
+  - "conferi o acesso".
+- **A tela de hoje do Gabriel**, por usina, continua como a vista da árvore.
+
+---
+
+## 6. Migração do que existe
+
+**6.1 De onde vem cada campo.** O canônico é o que está provado em produção.
+
+| Campo | Fonte canônica | Confere com |
+|---|---|---|
+| Endereço das 6 usinas do meuWatt | o que o coletor lê hoje (`/config/plants/{slug}`) | meuPlano, helper |
+| Endereço das outras 16 usinas | meuPlano (parâmetros "Rede", `network_links`) | — |
+| Série e modelo | a série lida (meuWatt `inverter_assignments`, a leitura do helper) | meuPlano |
+| Árvore, posições e tipos | meuPlano (22 usinas) + índice do GS (6) | meuWatt |
+| Câmeras, NVRs e central | meuGuarda (dono do vídeo) | meuPlano (120 nós de câmera) |
+| Acessos de aparelho e de usina | meuPlano (17), meuGuarda (24), helper (6) | Vaultwarden (fora) |
+
+- **Acessos:** cifrados de novo no GS, todos com `conferida_em` vazio, até alguém confirmar.
+- **Senhas presas na máquina:** as do helper no desktop (DPAPI) não migram e serão redigitadas.
+
+**6.2 Casamento**
+- A ordem do §4.1: vínculos confirmados, depois árvore e endereço (a posição), depois série (a unidade).
+- **Antes de gravar, um relatório por usina, em ensaio:** o que casou, o que diverge (o mesmo endereço com dados
+  diferentes) e o que só existe num sistema.
+- O incerto vai para "a confirmar". O gerente resolve na tela.
+
+**6.3 Usinas: as 22, cada uma na empresa certa.**
+- A importação lê o meuPlano inteiro, não só o índice (6).
+- Cada usina do meuPlano é ligada à usina e à empresa do GS pelo índice de usinas que já existe (`mp_usina_id`).
+- A usina "Usinas sem cadastro" do meuPlano fica de fora.
+
+**6.4 Enquanto os sistemas não viram (F4 a F6), o GS pode ficar velho.**
+- Uma reconciliação diária, em ensaio, compara o GS com cada sistema e mostra as diferenças, até o sistema virar.
+- Cada campo importado mostra a fonte e a data ("do meuWatt, lido em 03/12"). O GS nunca apresenta um dado copiado como
+  se fosse de agora.
+- **As sincronizações de hoje e quando cada uma para:**
+
+| Sincronização de hoje | Para na fase |
+|---|---|
+| `meuwatt_ips` e `meuwatt_io` do meuPlano (IP, DNS e I/O vindos do meuWatt) | F6 do meuPlano |
+| A cópia de câmeras do meuGuarda para o meuPlano, a cada 30 min | F6 do meuGuarda |
+| `SEMENTES` e os demais dados fixos no código do helper | F8 |
+
+**6.5 O portão do coletor**
+- Antes de o GS alimentar o coletor, gerar o `/config/plants/{slug}` a partir dos dados do GS.
+- Comparar com o que está no ar, em **todas** as usinas.
+- Só virar quando forem **idênticos**: um endereço Modbus errado para a coleta de verdade.
+
+**6.6 Nada se apaga nos sistemas durante a migração.**
+- A importação só acrescenta.
+- Cada sistema só deixa de gravar a cópia dele quando a sua fase vira, com chave para voltar.
+
+---
+
+## 7. Fases
+
+Cada fase nasce desligada: com a chave desligada, os caminhos de antes funcionam letra por letra (o padrão da casa,
+`tests/test_fases_desligadas.py`).
+
+| Fase | O quê | Dono | Chave | Prova | Volta |
+|---|---|---|---|---|---|
+| F0 | Decisões (§8) | Renan e Gabriel | — | este documento respondido | — |
+| F1 | Catálogo, equipamento e instalação no GS (tabelas e API, sem tela); a regra nova de posição no `CONTRATO_SISTEMAS.md`; importar o catálogo do meuPlano | GS | `EQUIPAMENTOS` | rodar a importação de novo não duplica; contagens iguais às do meuPlano | desligar a chave |
+| F2 | **Antes da primeira senha:** backup cifrado do banco do GS e prova de restauração (como as do meuPlano), com a chave do cofre no Vaultwarden. **Depois:** o cofre de acessos | GS | `EQUIPAMENTOS_ACESSOS` | a restauração prova o cofre; testes: máquina não lê senha, outra empresa recebe 404, revelar sem a sessão da pessoa é recusado, toda revelação fica em `gs_acessos` e não se altera | desligar |
+| F3 | Tela oem-gs › Equipamentos (lista, filtros, detalhe, clonar, "a confirmar") | GS (painel) | a mesma da F1 | prova no Chromium e o avaliador independente com nota ≥ 9 | desligar |
+| F4 | Importação: relatório em ensaio → "a confirmar" → gravar, uma usina por vez; liga a reconciliação diária | GS e cada terminal; o meuGuarda só depois de conversar com o terminal CFTV | — | relatório de cada usina sem divergência aberta | a importação só acrescenta; apagar o importado |
+| F5 | Os sistemas **leem** do GS e guardam GD e EQ: o meuPlano puxa ao montar a árvore; o helper procura antes de cadastrar; o meuGuarda ganha `gs_device_id` | cada sistema | uma por sistema | cada tela mostra "do GS" e o vínculo | desligar por sistema |
+| F6 | Os sistemas **gravam** pelo GS: cadastrar em qualquer um grava no GS, e o local vira cópia; param as sincronizações do §6.4 | cada sistema; promover o helper à main só com OK do Gabriel ou do Renan | uma por sistema | cadastrar no helper aparece no meuPlano e no meuWatt sem cópia à mão | desligar |
+| F7 | O coletor alimentado pelo GS, **por último** (ver abaixo) | Gabriel (mw-api) | no mw-api | o `/config/plants/{slug}` gerado do GS idêntico ao do ar em todas as usinas, antes de virar | voltar a gravar só pelo mw-api |
+| F8 | Aposentar as cópias que ninguém mais lê | cada dono | — | nada mais lê a cópia | só depois de 30 dias sem uso |
+
+**F7, em detalhe**
+- O mw-api **puxa** do GS e grava nas tabelas dele, que continuam existindo como cópia local. O coletor nunca depende do
+  GS estar no ar.
+- **Do GS vêm:** endereço, porta, endereço Modbus, parâmetros seriais, o caminho até o aparelho e o modelo.
+- **Ficam só no mw-api:** o mapa de entradas, a lista de escravos das caixas de string e os registradores.
+- **A F8 não aposenta essas tabelas do mw-api.**
+
+**O que a F8 aposenta**
+- **helper:** os dados fixos no código (`SLUG_ENRICHMENT`, `KNOWN_BIT_MAPS`, `SEMENTES`) e `local_devices`.
+- **meuPlano:** `equipment_credentials` (a tabela legada).
+- **meuGuarda:** a tabela `senhas`, para as pessoas; o agente continua com os arquivos dele.
+
+---
+
+## 8. Decisões abertas, com a recomendação
+
+### Para o Renan
+
+1. **Senhas de aparelho e de usina no GS** (cifradas, revelar com nível e registro), e as de portal e da empresa onde
+   estão?
+   **Recomendo sim.** É inverter, só para o cadastro, a regra "segredo não vai ao GS"; as fichas continuam proibidas.
+2. **Nenhuma máquina lê senha do GS, sem exceção?** O helper lê com a sessão da pessoa; o que ele faz sozinho (a
+   proteção térmica) e o agente do meuGuarda seguem com a cópia que uma pessoa grava neles.
+   **Recomendo sim.**
+3. **A régua L1–L5 vale para todos os sistemas**, com o nível de cada pessoa no cadastro do GS?
+   **Recomendo sim.**
+4. **O bot e o conector do Claude revelam senha do cofre do GS?**
+   **Recomendo:** só com o nível da pessoa, com a senha fora do Log do bot e da cópia do gateway (as regras que o bot já
+   segue para senha).
+5. **Câmeras:** o cadastro comum (IP, modelo, senha) vai para o GS e o vídeo segue no meuGuarda?
+   **Recomendo sim**, combinando antes com o terminal CFTV.
+6. **Passivos** (transformador, disjuntor, cabo): ficam só como posição na árvore (GD) e unidade no meuPlano?
+   **Recomendo sim.**
+7. **Equipamento que muda de empresa chega sem senha?**
+   **Recomendo sim:** a empresa nova confere e cadastra.
+
+### Para o Gabriel
+
+1. **O coletor:** o mw-api puxa do GS e grava nas tabelas dele, sem mudar o coletor (o que o §7 propõe para a F7)?
+   **Recomendo sim.**
+2. **Unidade física:** o `inverter_assignments` do meuWatt é a fonte do EQ dos inversores?
+   **Recomendo sim**, porque é a série lida pelo coletor.
+3. **Mapa de I/O do gateway:** hoje está em três lugares. Ele vai para o GS, na posição, e o helper e o meuPlano gravam
+   por lá?
+   **Recomendo sim, na F6.**
+4. **Nascimentos:** liberar gateway, relé, estação e medidor, com o caminho de remoção no meuWatt?
+   **Recomendo sim, na F6.**
+5. **Posições criadas pelo meuPlano** (usinas sem meuWatt), e o meuWatt ligando a referência nova ao GD que já existe em
+   vez de criar outro: a regra nova do contrato da F1 fecha com o mw-api?
+
+**Já decidido (no código):** o GD do gateway ABS é `gw:<gateways.id>`, e a projeção em `relays` não vira posição
+(Gabriel, 27/11, `src/gs_device_link.py`).
+
+---
+
+## 9. Riscos
+
+- **O GS vira o cofre das senhas de aparelho.**
+  - Cifra própria, separada dos tokens, com a chave no Vaultwarden.
+  - Backup cifrado e prova de restauração **antes** da primeira senha (F2). Hoje o GS não tem nenhum dos dois.
+- **Coleta quebrada por endereço errado.** Fica para a F7, com o portão do §6.5.
+- **Duplicados na importação.** O §6.2 os manda para "a confirmar", nunca para a fusão por nome.
+- **Um segundo GD para o mesmo lugar**, quando o meuWatt chegar depois do meuPlano. Coberto pela regra da F1 (§3.1).
+- **Ligações feitas pelo nome.** O mapa do meuPlano liga objeto a nó pelo nome, e os snapshots do meuWatt casam o relé
+  por `relay_name`.
+  - O GS **não impõe nomes** aos sistemas, ao contrário do que faz com o nome da usina.
+- **GS desatualizado durante a migração.** Coberto pela reconciliação diária e pela fonte e data em cada campo (§6.4).
+- **Projetos separados.**
+  - Só a família GS entra: meuWatt, meuPlano, helper, meuGuarda e TermoVision.
+  - O meuGuarda se integra só por API.
+  - Nada aqui toca Squeeze, Squina, Morangogo ou Clivus.
