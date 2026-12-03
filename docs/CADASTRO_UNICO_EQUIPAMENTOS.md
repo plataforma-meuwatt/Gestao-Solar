@@ -676,9 +676,12 @@ casa, `tests/test_fases_desligadas.py`).
 
 ### Para o Renan
 
+Respondidas em 03/12/2026: 1, 4, 5 e 7. Em aberto: 2, 3 e 6.
+
 1. **Senhas de aparelho e de usina no GS** (cifradas, revelar com nível e registro), e as de portal e da empresa onde
    estão?
    **Recomendo sim.** É inverter, só para o cadastro, a regra "segredo não vai ao GS"; as fichas continuam proibidas.
+   **Decidido pelo Renan em 03/12/2026: sim.**
 2. **Nenhuma máquina lê senha do GS, sem exceção?** O que roda sozinho (a proteção térmica do helper, o agente do
    meuGuarda, o coletor com a comunidade SNMP) segue com a cópia que uma pessoa grava nele.
    **Recomendo sim.**
@@ -687,13 +690,16 @@ casa, `tests/test_fases_desligadas.py`).
 4. **O bot e o conector do Claude revelam senha do cofre do GS?**
    **Recomendo:** o bot, sim, só com o nível da pessoa e com a senha fora do Log do bot e da cópia do gateway, como já faz
    com as senhas do meuPlano. O conector do Claude, não: a senha iria para a conversa num serviço de fora.
+   **Decidido pelo Renan em 03/12/2026: como recomendado.**
 5. **Câmeras:** o cadastro comum (IP, modelo, senha) vai para o GS e o vídeo segue no meuGuarda?
    **Recomendo sim**, combinando antes com o terminal CFTV.
+   **Decidido pelo Renan em 03/12/2026: sim** (falta combinar com o terminal CFTV).
 6. **Passivos e acesso físico** (transformador, disjuntor, cabo, portão, cadeado): ficam só como posição na árvore (GD)
    e no meuPlano?
    **Recomendo sim.**
 7. **Equipamento que muda de empresa chega sem senha?**
    **Recomendo sim:** a empresa nova confere e cadastra.
+   **Decidido pelo Renan em 03/12/2026: sim.**
 
 ### Para o Gabriel
 
