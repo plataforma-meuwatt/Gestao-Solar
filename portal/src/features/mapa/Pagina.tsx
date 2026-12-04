@@ -42,7 +42,7 @@ import {
   type ObjetoDoMapa,
   type LigacoesDoMapa,
 } from './api'
-import { MapaDoTermoVision } from './TermoVision'
+import { MapaDoTermoVision, type Foco } from './TermoVision'
 
 /** A cor e o nome de cada tipo — os MESMOS do mapa do meuPlano (site e app). */
 const COR: Record<string, string> = {
@@ -172,7 +172,7 @@ export default function Mapa() {
   const destaque = Number(busca.get('destaque')) || null
   // R6: a usina com mapa no TermoVision, para quem tem o TermoVision liberado, abre a tela de lá (embutida); a aba
   // "Equipamentos" é o editor daqui (a O&M desenha e liga; a tela embutida é só para ver nesta etapa)
-  const { data: produtos } = useQuery({
+  const { data: produtos, isPending: produtosPendentes } = useQuery({
     queryKey: ['sessao', 'produtos'],
     queryFn: () => api.get<{ produto: string; url: string }[]>('/api/sessao/produtos').then((r) => r.data),
     staleTime: 300_000,
@@ -181,9 +181,25 @@ export default function Mapa() {
   const origemTv = tv ? new URL(tv.url).origin : null
   const temTv = Boolean(origemTv && leitura.dados?.usina.tv_codigo) && !destaque
   const [vista, setVista] = useState<'termovision' | 'equipamentos'>('termovision')
+  const [tvFalhou, setTvFalhou] = useState(false)
   if (busca.get('print') === '1') {
-    // só o mapa: a foto que o bot manda (sem menu, filtro nem botões)
-    return <Tela4Estados leitura={leitura}>{(d) => <Conteudo d={d} usinaId={usinaId} recarregar={leitura.recarregar} destaque={destaque} soMapa />}</Tela4Estados>
+    // só o mapa: a foto que o bot manda (sem menu, filtro nem botões). A usina com voo no TermoVision sai sobre o
+    // ortomosaico de lá, focada no objeto (o Renan, 04/12/2026: "foto de satélite quando já temos ortomosaico"); se o
+    // TermoVision não abrir, a foto volta ao satélite daqui.
+    if (produtosPendentes) return null
+    return (
+      <Tela4Estados leitura={leitura}>
+        {(d) => {
+          const alvo = (d.mapa?.objetos ?? []).find((o) => o.id === destaque)
+          const foco = alvo ? focoDe(alvo) : null
+          return origemTv && d.usina.tv_codigo && alvo && foco && !tvFalhou ? (
+            <FotoDoTermoVision d={d} origem={origemTv} alvo={alvo} foco={foco} aoFalhar={() => setTvFalhou(true)} />
+          ) : (
+            <Conteudo d={d} usinaId={usinaId} recarregar={leitura.recarregar} destaque={destaque} soMapa />
+          )
+        }}
+      </Tela4Estados>
+    )
   }
   return (
     <Pagina
@@ -210,6 +226,44 @@ export default function Mapa() {
         }
       </Tela4Estados>
     </Pagina>
+  )
+}
+
+/** O centro do objeto (a média dos vértices, GeoJSON é [lon, lat]) e o raio do enquadramento, para o `foco` do TermoVision. */
+export function focoDe(o: ObjetoDoMapa): Foco | null {
+  const pontos: number[][] = []
+  const juntar = (c: unknown) => {
+    if (Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'number') pontos.push(c as number[])
+    else if (Array.isArray(c)) c.forEach(juntar)
+  }
+  juntar(o.geometria?.coordinates)
+  if (!pontos.length) return null
+  const lng = pontos.reduce((s, p) => s + p[0], 0) / pontos.length
+  const lat = pontos.reduce((s, p) => s + p[1], 0) / pontos.length
+  const casas = (v: number) => Math.round(v * 1e7) / 1e7
+  return { lat: casas(lat), lng: casas(lng), r: o.tipo === 'string' ? 22 : 30,
+           rotulo: o.node_nome || o.nome || ROTULO[o.tipo] || o.tipo, tipo: o.tipo }
+}
+
+/** A foto do bot sobre o ortomosaico do TermoVision: o mesmo `#mapa-unico-foto` e a mesma legenda do satélite; o
+ *  `data-pronto` só sai depois do `tv-pronto` e de uma folga para o voo terminar de desenhar. */
+function FotoDoTermoVision({ d, origem, alvo, foco, aoFalhar }: {
+  d: MapaOut; origem: string; alvo: ObjetoDoMapa; foco: Foco; aoFalhar: () => void
+}) {
+  const [pronto, setPronto] = useState(false)
+  const e = estadoDe(d, alvo)
+  return (
+    <div id="mapa-unico-foto" className="space-y-2 p-2">
+      <div className="text-sm text-forte">
+        <b>{d.usina.nome}</b> · {foco.rotulo} ({ROTULO[alvo.tipo] || alvo.tipo})
+        {e && e !== 'ok' ? <> · {ROTULO_ESTADO[e]}{d.estado?.objetos[String(alvo.id)]?.motivo ? `: ${d.estado.objetos[String(alvo.id)].motivo}` : ''}</> : null}
+      </div>
+      <div id="mapa-unico" data-pronto={pronto ? '1' : undefined}>
+        <MapaDoTermoVision d={d} origem={origem} foco={foco} aoFalhar={aoFalhar}
+          aoFicarPronto={() => window.setTimeout(() => setPronto(true), 2500)} />
+      </div>
+      <div className="text-[12px] text-fraco">Fundo: o ortomosaico do TermoVision.</div>
+    </div>
   )
 }
 

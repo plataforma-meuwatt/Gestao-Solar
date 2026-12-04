@@ -37,7 +37,12 @@ export const PRAZO_DO_PRONTO_MS = 20_000
 const hora = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null
 
-export function MapaDoTermoVision({ d, origem }: { d: MapaOut; origem: string }) {
+/** O objeto em destaque (contrato do embutir: `foco`, `r`, `rotulo`, `tipo`): o mapa vai até ele, sobre o voo. */
+export type Foco = { lat: number; lng: number; r: number; rotulo: string; tipo: string }
+
+export function MapaDoTermoVision({ d, origem, foco, aoFicarPronto, aoFalhar }: {
+  d: MapaOut; origem: string; foco?: Foco; aoFicarPronto?: () => void; aoFalhar?: () => void
+}) {
   const quadro = useRef<HTMLIFrameElement>(null)
   const ultimoPasse = useRef(0)
   const pronto = useRef(false)
@@ -47,7 +52,10 @@ export function MapaDoTermoVision({ d, origem }: { d: MapaOut; origem: string })
   const [tentativa, setTentativa] = useState(0)
   const [escolhido, setEscolhido] = useState<string | null>(null)
   const gs = d.usina.id
-  const endereco = `${origem}/embutir/${gs}?camada=orto,termica,mesas,strings`
+  const endereco = foco
+    ? `${origem}/embutir/${gs}?camada=orto,strings,equipamentos&foco=${foco.lat},${foco.lng}&r=${foco.r}`
+      + `&rotulo=${encodeURIComponent(foco.rotulo)}&tipo=${encodeURIComponent(foco.tipo)}`
+    : `${origem}/embutir/${gs}?camada=orto,termica,mesas,strings`
 
   /** O estado que o GS calcula, por objeto do meuWatt, com a hora da leitura: o TermoVision pinta a string. */
   const estado = () => ({
@@ -70,6 +78,7 @@ export function MapaDoTermoVision({ d, origem }: { d: MapaOut; origem: string })
       setErro(null)
     } catch (e) {
       setErro(mensagemDeErro(e))
+      aoFalhar?.()
     }
   }
 
@@ -79,7 +88,10 @@ export function MapaDoTermoVision({ d, origem }: { d: MapaOut; origem: string })
   function contarPrazo() {
     window.clearTimeout(prazo.current)
     prazo.current = window.setTimeout(() => {
-      if (!pronto.current) setCalado(true)
+      if (!pronto.current) {
+        setCalado(true)
+        aoFalhar?.()
+      }
     }, PRAZO_DO_PRONTO_MS)
   }
 
@@ -115,6 +127,7 @@ export function MapaDoTermoVision({ d, origem }: { d: MapaOut; origem: string })
         pronto.current = true
         setCalado(false)
         quadro.current?.contentWindow?.postMessage(estado(), origem)
+        aoFicarPronto?.()
       } else if (m.tipo === 'tv-objeto') {
         const id = m.objeto?.refs?.meuwatt
         const e = id != null ? d.estado?.objetos[String(id)] : undefined
@@ -123,6 +136,7 @@ export function MapaDoTermoVision({ d, origem }: { d: MapaOut; origem: string })
         )
       } else if (m.tipo === 'tv-erro') {
         setErro(m.texto || 'O mapa do TermoVision não abriu agora.')
+        aoFalhar?.()
       }
     }
     window.addEventListener('message', ouvir)

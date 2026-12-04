@@ -162,9 +162,17 @@ def guardar_sessao(sessao: dict, url: str) -> str:
             f"'gs_portal_sessao', {json.dumps(json.dumps(sessao))}) }} catch (e) {{}} }}")
 
 
+#: as duas escritas que abrem o TermoVision embutido na foto (o passe do GS e a troca dele lá): só elas passam
+_PASSE_DO_TERMOVISION = ("/api/sessao/termovision", "/api/conta/gs")
+
+
 async def _so_leitura(rota):
-    """Na aba da foto, a API só é LIDA: renovar a sessão, desenhar ou apagar é recusado."""
-    if rota.request.method not in ("GET", "HEAD"):
+    """Na aba da foto, a API só é LIDA: renovar a sessão, desenhar ou apagar é recusado. A exceção é o passe que abre o
+    mapa do TermoVision (a foto sai sobre o ortomosaico de lá)."""
+    from urllib.parse import urlsplit
+
+    passe = rota.request.method == "POST" and urlsplit(rota.request.url).path.endswith(_PASSE_DO_TERMOVISION)
+    if rota.request.method not in ("GET", "HEAD") and not passe:
         await rota.abort()
     else:
         await rota.continue_()
