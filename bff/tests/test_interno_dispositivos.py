@@ -586,3 +586,91 @@ def test_o_gateway_entra_como_dispositivo_da_usina(http, c, db):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-q"])
+
+
+# --------------------------------------------------------------------------- os dispositivos que nascem do meuPlano
+REDE = [{"node_id": 810, "tipo": "computador", "nome": "PC da sala de controle"},
+        {"node_id": 811, "tipo": "roteador", "nome": "Roteador"},
+        {"node_id": 812, "tipo": "datalogger", "nome": "SmartLogger TR-01"}]
+
+
+def _proprios(http, usina, itens, sistema="meuplano"):
+    return http.put(_url(usina) + "/proprios", headers=_h(sistema), json={"dispositivos": itens})
+
+
+def _por_no(resposta: dict) -> dict:
+    return {d["meuplano"]["node_id"]: d for d in resposta["dispositivos"] if d["meuplano"]}
+
+
+def test_o_equipamento_de_rede_nasce_do_meuplano_e_de_novo_nao_muda_nada(http, c, db):
+    r = _proprios(http, c["ib"], REDE)
+    assert r.status_code == 200, r.text
+    corpo = r.json()
+    assert (corpo["criados"], corpo["alterados"], corpo["ausentes"], corpo["ja_ligados"]) == (3, 0, 0, [])
+    pc = _por_no(corpo)[810]
+    assert pc == {"gd": pc["gd"], "codigo": f"GD-{pc['gd']:06d}", "tipo": "computador",
+                  "nome": "PC da sala de controle", "pai": None, "ativo": True, "meuwatt": None,
+                  "meuplano": {"node_id": 810}}
+    antes = _marcas_do_no(db)
+    de_novo = _proprios(http, c["ib"], REDE).json()
+    assert de_novo == {**corpo, "criados": 0} and _marcas_do_no(db) == antes
+    # a leitura do meuPlano traz os três; a do meuWatt não os vê (não têm referência dele)
+    assert set(_por_no(http.get(_url(c["ib"]), headers=_h("meuplano")).json())) == {810, 811, 812}
+    assert http.get(_url(c["ib"]), headers=_h()).json() == {"dispositivos": []}
+
+
+def _marcas_do_no(db) -> dict:
+    db.expire_all()
+    return {x.mp_node_id: x.atualizado_em for x in db.query(DeviceLink)}
+
+
+def test_o_proprio_que_nao_veio_fica_ausente_volta_com_o_mesmo_numero_e_o_nome_muda(http, c, db):
+    gd = {no: d["gd"] for no, d in _por_no(_proprios(http, c["ib"], REDE).json()).items()}
+    r = _proprios(http, c["ib"], [REDE[0], {**REDE[1], "nome": "Roteador Mikrotik"}]).json()
+    assert (r["criados"], r["alterados"], r["ausentes"]) == (0, 1, 1)
+    por = _por_no(r)
+    assert por[812]["ativo"] is False and por[812]["gd"] == gd[812] and por[811]["nome"] == "Roteador Mikrotik"
+    r = _proprios(http, c["ib"], REDE).json()
+    assert (r["criados"], r["alterados"], r["ausentes"]) == (0, 2, 0)
+    assert {no: d["gd"] for no, d in _por_no(r).items()} == gd and _por_no(r)[812]["ativo"] is True
+
+
+def test_a_lista_dos_proprios_nao_toca_os_dispositivos_do_meuwatt_nem_o_no_ja_ligado(http, c, db):
+    http.put(_url(c["ib"]), headers=_h(), json={"dispositivos": LISTA})
+    _ligar(http, c["ib"], ("inv:99", 555))
+    antes = http.get(_url(c["ib"]), headers=_h()).json()
+    # o nó 555 já é a posição do inversor do meuWatt: não vira outro dispositivo, e não é erro
+    r = _proprios(http, c["ib"], [REDE[0], {"node_id": 555, "tipo": "datalogger", "nome": "Logger"}])
+    assert r.status_code == 200 and (r.json()["criados"], r.json()["ja_ligados"]) == (1, [555])
+    # a lista vazia deixa ausente só o que nasceu do meuPlano; o inversor e o nó dele ficam como estavam
+    r = _proprios(http, c["ib"], []).json()
+    assert r["ausentes"] == 1 and _nos_de(r)["inv:99"] == 555
+    assert http.get(_url(c["ib"]), headers=_h()).json() == antes
+    # e a lista do meuWatt não deixa ausente o que nasceu do meuPlano
+    _proprios(http, c["ib"], REDE)
+    http.put(_url(c["ib"]), headers=_h(), json={"dispositivos": []})
+    assert all(d["ativo"] for d in _por_no(http.get(_url(c["ib"]), headers=_h("meuplano")).json()).values()
+               if d["meuwatt"] is None)
+
+
+def test_os_proprios_que_nao_servem_sao_422_ou_409_e_nada_e_gravado(http, c, db):
+    assert _proprios(http, c["ib"], [{"node_id": 1, "tipo": "inversor", "nome": "INV"}]).status_code == 422
+    assert _proprios(http, c["ib"], [{"node_id": 1, "tipo": "nobreak", "nome": "UPS"}]).status_code == 422
+    assert _proprios(http, c["ib"], [REDE[0], {**REDE[1], "node_id": 810}]).status_code == 422
+    assert _proprios(http, c["ib"], [{**REDE[0], "nome": "  "}]).status_code == 422
+    assert _proprios(http, c["ib"], [{**REDE[0], "ref": "pc:1"}]).status_code == 422
+    assert db.query(DeviceLink).count() == 0
+    # o nó que já é de dispositivo de outra usina recusa o pedido inteiro
+    assert _proprios(http, c["so_mp"], [REDE[0]]).status_code == 200
+    r = _proprios(http, c["ib"], REDE)
+    assert r.status_code == 409 and "nó 810" in r.json()["detail"]
+    assert db.query(DeviceLink).count() == 1
+
+
+def test_so_o_meuplano_manda_os_proprios_e_so_na_usina_ligada_a_ele(http, c, db):
+    assert _proprios(http, c["ib"], REDE, sistema="meuwatt").status_code == 403
+    assert _proprios(http, c["ib"], REDE, sistema="termovision").status_code == 403
+    assert _proprios(http, c["of"], REDE).status_code == 404                   # sem vínculo com o meuPlano
+    assert http.put(_url(c["ib"]) + "/proprios", headers=_h("meuplano", "errada"),
+                    json={"dispositivos": REDE}).status_code == 401
+    assert db.query(DeviceLink).count() == 0

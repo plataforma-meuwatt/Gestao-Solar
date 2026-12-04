@@ -32,7 +32,12 @@ from app.core.config import get_settings
 from app.models.plant import DeviceLink, Nascimento, PlantLink
 
 #: os tipos que o índice conhece. Hoje entram os dois primeiros; os outros estão reservados (fases seguintes)
-TIPOS = ("transformador", "inversor", "string", "rele", "estacao", "medidor_ssu", "medidor", "stringbox", "gateway")
+TIPOS = ("transformador", "inversor", "string", "rele", "estacao", "medidor_ssu", "medidor", "stringbox", "gateway",
+         "datalogger", "computador", "roteador", "switch", "modem")
+#: os tipos que NASCEM do meuPlano (03/12/2026): o equipamento de rede e de acesso da usina, que o meuWatt não
+#: cadastra (o datalogger lá é só o IP do transformador; o computador, o roteador, o switch e o modem nem isso). A
+#: posição é o NÓ do meuPlano (`mp_node_id`), sem referência do meuWatt. O nobreak fica de fora: nasce do meuWatt
+DO_MEUPLANO = ("datalogger", "computador", "roteador", "switch", "modem")
 #: a coluna do dispositivo que guarda a referência dele em cada sistema
 REFERENCIA = {"meuwatt": "mw_ref", "meuplano": "mp_node_id", "termovision": "tv_ref"}
 #: a grafia aceita de cada sistema nesta fase: o prefixo da referência e o tipo que ele diz. Sistema fora daqui ainda
@@ -242,3 +247,66 @@ def aplicar_nos(db: Session, pedido: dict[DeviceLink, int | None]) -> dict:
         linha.mp_node_id = no
     db.flush()
     return {"ligados": len(nos), "desligados": desligados}
+
+
+def conferir_do_meuplano(itens: list[dict]) -> None:
+    """A lista dos dispositivos que nascem do meuPlano, antes de gravar: o tipo é um dos `DO_MEUPLANO` e nenhum nó vem
+    duas vezes."""
+    nos = set()
+    for d in itens:
+        if d["tipo"] not in DO_MEUPLANO:
+            raise ListaInvalida(f"O tipo {d['tipo']!r} não nasce do meuPlano: use " + ", ".join(DO_MEUPLANO) + ".")
+        if d["node_id"] in nos:
+            raise ListaInvalida(f"O nó {d['node_id']} veio mais de uma vez: um nó é uma posição só.")
+        nos.add(d["node_id"])
+
+
+def _do_meuplano(db: Session, usina: PlantLink) -> dict[int, DeviceLink]:
+    """Os dispositivos desta usina que nasceram do meuPlano, pelo nó, também os ausentes: têm nó, são de um dos tipos
+    `DO_MEUPLANO` e não têm referência de outro sistema."""
+    return {x.mp_node_id: x for x in db.scalars(select(DeviceLink).where(
+        DeviceLink.plant_link_id == usina.id, DeviceLink.mp_node_id.isnot(None), DeviceLink.mw_ref.is_(None),
+        DeviceLink.tv_ref.is_(None), DeviceLink.tipo.in_(DO_MEUPLANO)).order_by(DeviceLink.id)).all()}
+
+
+def gravar_do_meuplano(db: Session, usina: PlantLink, itens: list[dict]) -> dict:
+    """Aplica a lista INTEIRA dos dispositivos da usina que nascem do meuPlano (já conferida), com a regra da lista do
+    meuWatt: o nó novo ganha um número; o conhecido tem o nome e o tipo atualizados; o que não veio fica ausente (nunca
+    é apagado) e volta com o mesmo número; o nó que já é de dispositivo de OUTRA usina recusa o pedido inteiro. O nó
+    que já está num dispositivo desta usina vindo de outro sistema (o inversor do meuWatt) não é mexido: volta em
+    `ja_ligados`. Só toca nos dispositivos que nasceram do meuPlano. Não confirma: quem chama dá o commit."""
+    nos = [d["node_id"] for d in itens]
+    donos = {x.mp_node_id: x for x in db.scalars(select(DeviceLink).where(DeviceLink.mp_node_id.in_(nos))).all()
+             } if nos else {}
+    de_outra = sorted(no for no, x in donos.items() if x.plant_link_id != usina.id)
+    if de_outra:
+        raise DeOutraUsina("Já em outra usina do GS: " + ", ".join(f"nó {no}" for no in de_outra)
+                           + ". Um dispositivo não muda de usina sozinho: nada foi gravado.")
+    agora = datetime.now(UTC)
+    daqui = _do_meuplano(db, usina)
+    criados, alterados, ausentes, ja_ligados = 0, 0, 0, []
+    for d in itens:
+        no = d["node_id"]
+        linha = daqui.get(no)
+        if linha is None and no in donos:                  # o nó já é a posição de um dispositivo de outro sistema
+            ja_ligados.append(no)
+            continue
+        if linha is None:
+            db.add(DeviceLink(plant_link_id=usina.id, tipo=d["tipo"], nome=d["nome"], ativo=True, criado_em=agora,
+                              atualizado_em=agora, mp_node_id=no))
+            criados += 1
+            continue
+        mudou = (linha.tipo, linha.nome) != (d["tipo"], d["nome"])
+        linha.tipo, linha.nome = d["tipo"], d["nome"]
+        if not linha.ativo:                                # voltou
+            linha.ativo, linha.ausente_desde, mudou = True, None, True
+        if mudou:
+            linha.atualizado_em = agora
+            alterados += 1
+    vieram = set(nos)
+    for no, linha in daqui.items():
+        if no not in vieram and linha.ativo:               # não veio: fica, ausente (a data é a da 1ª vez)
+            linha.ativo, linha.ausente_desde, linha.atualizado_em = False, linha.ausente_desde or agora, agora
+            ausentes += 1
+    db.flush()
+    return {"criados": criados, "alterados": alterados, "ausentes": ausentes, "ja_ligados": ja_ligados}

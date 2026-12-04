@@ -12,8 +12,12 @@ lista (o que nasce, o que muda, o que fica ausente, o que recusa) está em `serv
 - `PUT /maquina/usinas/{gs}/dispositivos/nos`: o meuPlano liga os nós dele aos dispositivos que já existem (não cria
   dispositivo), pela referência padrão. Grava só a coluna DELE (`mp_node_id`).
 
-Quem manda a lista é só o meuWatt (transformadores e inversores); quem liga nós é só o meuPlano; os dois leem. Uma
-linha no Registro de acessos por sistema, usina e hora.
+- `PUT /maquina/usinas/{gs}/dispositivos/proprios`: o meuPlano manda a lista inteira dos dispositivos que NASCEM dele
+  (03/12/2026): o equipamento de rede e de acesso que o meuWatt não cadastra (datalogger, computador, roteador,
+  switch, modem). A posição é o nó; cada um ganha um número do GS, como os do meuWatt.
+
+Quem manda a lista é só o meuWatt (transformadores e inversores); quem liga nós e manda os próprios é só o meuPlano; os
+dois leem. Uma linha no Registro de acessos por sistema, usina e hora.
 
 O dispositivo que NASCE no GS (fase 5, 30/11/2026; a regra em `services/nascimentos.py`): o meuWatt busca os que
 aguardam e devolve o resultado, e a lista dele passa pela guarda da foto.
@@ -88,6 +92,29 @@ class NosIn(BaseModel):
     nos: list[NoIn] = Field(max_length=dispositivos.TETO)
 
 
+class ProprioIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    #: o `nodes.id` do meuPlano: é a posição do dispositivo
+    node_id: int = Field(ge=1, le=2_147_483_647)
+    #: um de `dispositivos.DO_MEUPLANO`
+    tipo: str = Field(max_length=20)
+    #: o rótulo que o meuPlano usa ("PC da sala de controle", "Roteador")
+    nome: str = Field(max_length=160)
+
+    @field_validator("nome")
+    @classmethod
+    def _nome(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("o dispositivo precisa de um nome")
+        return v
+
+
+class PropriosIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    dispositivos: list[ProprioIn] = Field(max_length=dispositivos.TETO)
+
+
 class DispositivoOut(BaseModel):
     #: o número do dispositivo no GS
     gd: int
@@ -141,6 +168,7 @@ def _usina(db: Session, request: Request, gs: int, abertos: tuple[str, ...], rec
 #: as recusas (403) de quem tem usina no GS mas não entra naquela rota
 _AINDA_NAO = "O índice de dispositivos ainda não recebe do {nome}: por enquanto, só do meuWatt."
 _SO_O_MEUPLANO = "Quem liga nós aos dispositivos é o meuPlano: o {nome} não tem nó a ligar."
+_SO_DO_MEUPLANO = "Os dispositivos de rede e de acesso nascem do meuPlano: o {nome} manda os dele pela lista."
 
 
 def _saida(db: Session, quem: str, usina: PlantLink) -> list[DispositivoOut]:
@@ -228,6 +256,41 @@ def ligar_nos(gs: int, body: NosIn, request: Request, db: Session = Depends(get_
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Outro pedido ligou os mesmos nós agora: nada foi gravado, mande de novo.") from None
     return NosLigadosOut(dispositivos=_saida(db, quem, usina), **feito)
+
+
+class PropriosOut(DispositivosOut):
+    #: o que ESTE pedido fez: os que ganharam número, os que mudaram (nome, tipo, ou voltaram) e os que ficaram ausentes
+    criados: int
+    alterados: int
+    ausentes: int
+    #: os nós do pedido que já são a posição de um dispositivo de outro sistema nesta usina (não é erro: ficam como estão)
+    ja_ligados: list[int]
+
+
+@router.put("/usinas/{gs}/dispositivos/proprios", response_model=PropriosOut, response_model_exclude_unset=True)
+def gravar_proprios(gs: int, body: PropriosIn, request: Request, db: Session = Depends(get_db)) -> PropriosOut:
+    """O meuPlano manda a lista INTEIRA dos dispositivos da usina que nascem dele (o equipamento de rede e de acesso:
+    datalogger, computador, roteador, switch, modem). A posição é o nó. Idempotente; o que não veio fica ausente."""
+    quem, usina = _usina(db, request, gs, dispositivos.LIGA_NOS, _SO_DO_MEUPLANO)
+    itens = [d.model_dump() for d in body.dispositivos]
+    try:
+        dispositivos.conferir_do_meuplano(itens)
+    except dispositivos.ListaInvalida as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    acessos.registrar(db, request, acao="gravacao", sistema=quem, agrupar_s=3600,
+                      motivo=f"{NOMES[quem]} gravou pela porta da máquina (só a chave, sem pessoa): os dispositivos "
+                             f"que nascem dele na usina {codigo(usina.id)}")
+    try:
+        feito = dispositivos.gravar_do_meuplano(db, usina, itens)
+        db.commit()
+    except dispositivos.DeOutraUsina as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except IntegrityError:                                 # o mesmo nó entrou por outro pedido, agora
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Outro pedido gravou os mesmos dispositivos agora: nada foi gravado, mande de novo.") from None
+    return PropriosOut(dispositivos=_saida(db, quem, usina), **feito)
 
 
 # --------------------------------------------------------------------------- o dispositivo que nasce no GS

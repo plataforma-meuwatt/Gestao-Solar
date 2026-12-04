@@ -656,6 +656,11 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
   outra usina recusa o pedido inteiro (409). Não alargue: escrita nova só com a chave não nasce sem essa estreiteza.
   As que vieram depois seguem a mesma regra: `PUT …/dispositivos/nos`, `PUT /interno/maquina/dispositivos/nascimentos/{gd}` e os dois `PUT` das
   fichas (`…/usinas/{gs}/fichas` e `/maquina/fichas/pulso`).
+  **O equipamento de rede e de acesso NASCE do meuPlano** (03/12/2026; `PUT …/dispositivos/proprios`,
+  `dispositivos.gravar_do_meuplano`): datalogger, computador, roteador, switch e modem não existem no meuWatt e são
+  onde ficam as credenciais da usina; a posição é o nó (`mp_node_id`, sem `mw_ref`), lista inteira, ausente em vez de
+  apagado, e a lista só toca no que nasceu do meuPlano. É a única exceção a "o meuPlano não cria dispositivo". Ainda
+  não aparecem na tela Equipamentos do oem-gs (nascem já ligados ao nó).
   **O meuPlano liga os nós dele** (fase 3, 1ª fatia, 27/11/2026; `PUT …/dispositivos/nos`, `dispositivos.ligar_nos`):
   não cria dispositivo, só grava a coluna DELE (`mp_node_id`) no dispositivo que já existe, pela referência padrão. Um
   nó é UMA posição (o nó em outro dispositivo é 409, salvo a troca no mesmo pedido); **não vir no pedido não é

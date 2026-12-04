@@ -125,7 +125,8 @@ número ao lado do registro dele. Nesta fase: transformadores e inversores, vind
   encontrada." (a mesma frase).
 - **É uma escrita só com a chave, e é estreita:** o sistema grava só a coluna DELE no dispositivo (o meuWatt a
   referência dele, o meuPlano o nó dele), só nas usinas ligadas a ele; nunca um dado da usina (nem o `atualizado_em`
-  dela), nunca a referência de outro sistema. O meuPlano não cria dispositivo nem muda nome, tipo ou pai.
+  dela), nunca a referência de outro sistema. O meuPlano não cria dispositivo nem muda nome, tipo ou pai, com uma
+  exceção: o equipamento de rede e de acesso, que nasce dele (`PUT …/dispositivos/proprios`, abaixo).
 
 ### `PUT /api/v1/interno/maquina/usinas/{gs}/dispositivos`
 
@@ -247,6 +248,39 @@ de nó), `desligados` (perderam o nó); o que já estava assim não conta.
 
 **O registro:** uma linha por sistema, usina e hora no Registro de acessos, sem pessoa ("Servidor do meuWatt (sem
 pessoa)"): `leitura` para o GET, `gravacao` para os dois PUT.
+
+### `PUT /api/v1/interno/maquina/usinas/{gs}/dispositivos/proprios` (os dispositivos que nascem do meuPlano, 03/12/2026)
+
+O equipamento de rede e de acesso da usina não existe no meuWatt (o datalogger lá é só o IP do transformador; o
+computador, o roteador, o switch e o modem nem isso), mas é onde ficam as credenciais que a equipe consulta. Para ele
+ter número no índice, **nasce do meuPlano**: é a exceção à regra "o meuPlano não cria dispositivo", e vale só para os
+tipos `datalogger`, `computador`, `roteador`, `switch` e `modem` (`dispositivos.DO_MEUPLANO`). O nobreak fica de fora:
+nasce do meuWatt, como todo equipamento monitorado.
+
+```json
+{"dispositivos": [
+  {"node_id": 810, "tipo": "computador", "nome": "PC da sala de controle"},
+  {"node_id": 812, "tipo": "datalogger", "nome": "SmartLogger TR-01"}
+]}
+```
+
+A posição é o nó (`node_id` = `nodes.id` do meuPlano); não há `ref` nem `pai`. É a lista INTEIRA da usina, com a regra
+da lista do meuWatt:
+
+- nó novo: nasce, com um `gd` novo, já ligado ao nó e sem referência do meuWatt. Nó conhecido: o `nome` e o `tipo` são
+  atualizados se mudaram. A mesma lista de novo não muda nada.
+- **Ausente:** o dispositivo nascido do meuPlano que não veio fica `ativo: false` e volta com o mesmo número. A lista
+  só toca nos dispositivos que nasceram do meuPlano: os do meuWatt (e os nós ligados a eles) ficam como estão, e a
+  lista do meuWatt não deixa ausente o que nasceu do meuPlano.
+- O nó que já é a posição de um dispositivo de outro sistema nesta usina (o inversor do meuWatt ligado por `…/nos`)
+  não vira outro dispositivo: volta em `ja_ligados`, sem erro.
+- **409:** o nó que já é de dispositivo de OUTRA usina recusa o pedido inteiro ("Já em outra usina do GS: nó 810…").
+- **422:** tipo fora dos cinco, nó repetido, nome vazio, campo a mais. **403:** quem não é o meuPlano. **404:** a usina
+  sem vínculo com o meuPlano.
+
+Resposta (200): `{"dispositivos": [...], "criados": 2, "alterados": 0, "ausentes": 0, "ja_ligados": []}`, com TODOS os
+dispositivos da usina no formato da resposta dos nós (`meuwatt` nulo nos que nasceram do meuPlano). O meuWatt não vê
+esses dispositivos na leitura dele (não têm referência dele).
 
 ### O dispositivo que nasce no GS e desce para o meuWatt (30/11/2026)
 
