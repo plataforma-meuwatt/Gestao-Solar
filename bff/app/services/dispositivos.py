@@ -53,11 +53,13 @@ PADRAO = {"trafo": "transformador", "inv": "inversor"}
 #: medidor da fronteira é sempre da usina (`PAI`).
 #: O GATEWAY (a caixa ABS, `gw:<gateways.id>`, 28/11/2026) é da usina: vários transformadores podem pender de um só,
 #: por isso não tem pai.
+#: O MÓDULO DE I/O com IP próprio (o Novus DigiRail, `io:<relays.id>`, 02/12/2026) também é `gateway` e da usina: não é
+#: caixa ABS, por isso no meuWatt não tem linha em `gateways` e a referência dele é a do cadastro de relés.
 GRAFIA = {"meuwatt": {**PADRAO, "str": "string", "rele": "rele", "est": "estacao", "ssu": "medidor_ssu",
-                      "gw": "gateway"}}
+                      "gw": "gateway", "io": "gateway"}}
 #: de que prefixo pode ser o pai de cada um, quando há pai (vazio = não tem pai). Quem não está aqui (o transformador
 #: e o inversor) segue com a regra de sempre: qualquer dispositivo da mesma lista. A string tem a regra dela.
-PAI = {"rele": ("trafo",), "est": ("trafo",), "ssu": (), "gw": ()}
+PAI = {"rele": ("trafo",), "est": ("trafo",), "ssu": (), "gw": (), "io": ()}
 #: o que vem depois do prefixo: um número só, a não ser na string (a vaga e a entrada)
 _NUMERO = r"\d+"
 _CORPO = {"str": r"\d+:\d+"}

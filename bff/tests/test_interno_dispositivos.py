@@ -187,6 +187,8 @@ def test_a_lista_que_nao_serve_e_422_e_nada_e_gravado(http, c, db):
         ([{"ref": "gw:1", "tipo": "gateway", "nome": "ABS"}, {"ref": "gw:2", "tipo": "gateway", "nome": "ABS 2", "pai": "gw:1"}],
          "não tem pai"),
         ([{"ref": "gw:1:2", "tipo": "gateway", "nome": "ABS", "pai": None}], "não serve"),
+        ([{"ref": "io:1", "tipo": "rele", "nome": "DigiRail", "pai": None}], "é de gateway"),      # o módulo de I/O
+        ([tr, {"ref": "io:1", "tipo": "gateway", "nome": "DigiRail", "pai": "trafo:41"}], "não tem pai"),
         ([{**tr, "ref": "rele:41"}], "é de rele"),                                  # o relé que veio como trafo
         ([{"ref": "ssu:1", "tipo": "rele", "nome": "Fronteira", "pai": None}], "é de medidor_ssu"),
         ([{"ref": "est:1", "tipo": "estacao_solar", "nome": "Estação", "pai": None}], "é de estacao"),
@@ -547,6 +549,24 @@ def test_o_meuplano_liga_o_no_do_rele_da_estacao_e_do_medidor(http, c, db):
     # o ausente na lista do meuWatt guarda o nó
     http.put(_url(ib), headers=_h(), json={"dispositivos": LISTA})
     assert db.query(DeviceLink).filter_by(mw_ref="rele:5").one().mp_node_id == 801
+
+
+def test_o_modulo_de_io_entra_como_gateway_ao_lado_da_caixa_abs(http, c, db):
+    # o Novus DigiRail (`io:<relays.id>` do meuWatt) é `gateway`, com número próprio mesmo com o id igual ao de um `gw:`
+    ib = c["ib"]
+    lista = [*LISTA, {"ref": "gw:7", "tipo": "gateway", "nome": "ABS Skid 1", "pai": None}]
+    antes = http.put(_url(ib), headers=_h(), json={"dispositivos": lista}).json()
+    corpo = http.put(_url(ib), headers=_h(), json={"dispositivos": [
+        *lista, {"ref": "io:7", "tipo": "gateway", "nome": "DigiRail QGBT", "pai": None}]}).json()
+    assert (corpo["criados"], corpo["alterados"], corpo["ausentes"]) == (1, 0, 0)
+    por = _por(corpo)
+    assert por["io:7"] == {"gd": por["io:7"]["gd"], "codigo": f"GD-{por['io:7']['gd']:06d}", "tipo": "gateway",
+                           "nome": "DigiRail QGBT", "pai": None, "ativo": True, "meuwatt": {"ref": "io:7"}}
+    assert por["io:7"]["gd"] != por["gw:7"]["gd"]
+    assert {r: d for r, d in por.items() if r != "io:7"} == _por(antes)
+    # não vir é ficar ausente, com o mesmo número
+    depois = _por(http.put(_url(ib), headers=_h(), json={"dispositivos": lista}).json())
+    assert (depois["io:7"]["ativo"], depois["io:7"]["gd"]) == (False, por["io:7"]["gd"])
 
 
 def test_o_gateway_entra_como_dispositivo_da_usina(http, c, db):
