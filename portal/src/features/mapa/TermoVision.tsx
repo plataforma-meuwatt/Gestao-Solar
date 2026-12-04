@@ -53,7 +53,9 @@ export function MapaDoTermoVision({ d, origem, foco, aoFicarPronto, aoFalhar }: 
   const [escolhido, setEscolhido] = useState<string | null>(null)
   const gs = d.usina.id
   const endereco = foco
-    ? `${origem}/embutir/${gs}?camada=orto,strings,equipamentos&foco=${foco.lat},${foco.lng}&r=${foco.r}`
+    // a string sai só com o voo e as strings; o equipamento precisa da camada dele (que abre o painel ao lado)
+    ? `${origem}/embutir/${gs}?camada=${foco.tipo === 'string' ? 'orto,strings' : 'orto,equipamentos'}`
+      + `&foco=${foco.lat},${foco.lng}&r=${foco.r}`
       + `&rotulo=${encodeURIComponent(foco.rotulo)}&tipo=${encodeURIComponent(foco.tipo)}`
     : `${origem}/embutir/${gs}?camada=orto,termica,mesas,strings`
 
