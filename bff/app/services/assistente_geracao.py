@@ -176,7 +176,10 @@ def _usina(ctx: Contexto, nome: str | None) -> dict:
                 return escolher_usina(todas, dito)
             except Recusa:
                 pass
-        raise
+        # o dono, 04/12/2026 ("Matioli"): as micro usinas dos portais dos fabricantes não estão nesta lista
+        raise Recusa(f"Não achei '{nome}' nas usinas de monitoramento: " + ", ".join(u["nome"] for u in todas)
+                     + ". Se for uma micro usina (portal do fabricante), ela está no catálogo: procurar_consulta "
+                     f"com 'micro usina {nome}'.") from None
 
 
 def escolher_usina(todas: list[dict], nome: str | None) -> dict:
@@ -314,7 +317,10 @@ async def listar_usinas(ctx: Contexto, a: dict) -> dict:
     if ctx.mw is None:
         raise Recusa("Não há usina com monitoramento liberada para você no Gestão Solar.")
     return {"usinas": [{"nome": u["nome"], "potencia_kwp": _r(u["kwp"]), "inversores": u["inversores"],
-                        "cidade": u["cidade"], "tem_estacao": u["estacao"]} for u in ctx.usinas.values()]}
+                        "cidade": u["cidade"], "tem_estacao": u["estacao"]} for u in ctx.usinas.values()],
+            # o dono, 04/12/2026 ("Matioli"): a micro usina não está nesta lista, e o bot respondia que não existia
+            "micro_usinas": "As micro usinas (portais dos fabricantes: Tsun, Canadian, Solis) não estão nesta lista: "
+                            "procure-as com procurar_consulta('micro usina <nome>')."}
 
 
 async def geracao(ctx: Contexto, a: dict) -> dict:
