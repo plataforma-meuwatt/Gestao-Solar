@@ -556,3 +556,20 @@ async def test_regra_1_a_resposta_de_memoria_nao_sai_a_ia_consulta_antes(monkeyp
     ctx.user.bot_ativo, ctx.user.perfil, ctx.ferramentas = {"bot_meuplano"}, None, []
     r = await assistente.responder(ctx, [{"role": "user", "content": PASTA}])
     assert r == "Achei a OS 1995 desta pasta." and vistos == [False, True, False] and ctx.ferramentas == ["os_sem_cadastro"]
+
+
+async def test_a_resposta_vazia_da_ia_e_pedida_de_novo(monkeypatch):
+    """05/12/2026: "Me de a imagem da camera 10 de pereiras" voltou vazio da IA e o bot desistiu na 1ª."""
+    from app.services import assistente
+    respostas = [{"content": ""}, {"content": "Foto enviada."}]
+
+    async def _llm(msgs, ferramentas=None, obrigatoria=False):
+        return respostas.pop(0)
+
+    monkeypatch.setattr(assistente, "_llm", _llm)
+    monkeypatch.setattr(assistente, "_sistema", lambda ctx: "")
+    ctx = _ctx_drive(PASTA)
+    ctx.user.bot_ativo, ctx.user.perfil, ctx.ferramentas = set(), None, []
+    assert await assistente.responder(ctx, [{"role": "user", "content": "oi"}]) == "Foto enviada."
+    respostas[:] = [{"content": ""}, {"content": " "}]                              # vazia duas vezes: desiste
+    assert "Não consegui montar" in await assistente.responder(ctx, [{"role": "user", "content": "oi"}])

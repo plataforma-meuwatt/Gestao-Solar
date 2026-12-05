@@ -1344,7 +1344,7 @@ async def responder(ctx: ger.Contexto, historico: list[dict], aviso: str = "") -
     msgs: list[dict] = [{"role": "system", "content": _sistema(ctx) + aviso}, *historico]
     ferramentas = [FERRAMENTAS[n][1] for n in permitidas(ctx.user)
                    if not (getattr(ctx, "automacao", False) and n in auto_bot.SO_NA_CONVERSA)]   # a automação só lê
-    cobrou = False
+    cobrou = vazia = False
     rodada, limite = 0, MAX_RODADAS
     while rodada < limite:
         rodada += 1
@@ -1356,6 +1356,9 @@ async def responder(ctx: ger.Contexto, historico: list[dict], aviso: str = "") -
             if ferramentas and not ctx.ferramentas and not cobrou and de_memoria(texto, ctx.pedido):
                 cobrou = True                             # REGRA 1: consultar antes de afirmar (uma vez por mensagem)
                 msgs += [{"role": "assistant", "content": texto}, {"role": "user", "content": CONSULTE}]
+                continue
+            if not texto and not vazia:                   # a IA volta vazia de vez em quando (05/12/2026, "imagem
+                vazia = True                              # da câmera 10 de Pereiras"): uma 2ª vez antes de desistir
                 continue
             return texto or "Não consegui montar a resposta. Pode reformular?"
         msgs.append({"role": "assistant", "content": m.get("content") or "", "tool_calls": chamadas})
