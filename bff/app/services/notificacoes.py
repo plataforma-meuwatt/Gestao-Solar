@@ -77,7 +77,7 @@ CATALOGO: list[TipoDeNotificacao] = [
     TipoDeNotificacao(
         tipo="energia_semana",
         rotulo="Energia da semana",
-        descricao="No sábado, no fim do ciclo solar, o total de domingo a sábado.",
+        descricao="Na segunda de manhã, o total da semana (segunda a domingo).",
         origem="meuWatt",
     ),
     TipoDeNotificacao(
