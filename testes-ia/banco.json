@@ -3955,5 +3955,107 @@
       "manutencao"
     ],
     "origem": "log #633"
+  },
+  {
+    "frase": "Como esta a comunicao dos reles de porto ferreira?",
+    "espera": [
+      "reles"
+    ],
+    "origem": "log #832"
+  },
+  {
+    "frase": "qual o IP do rele de ibitinga e qual o codigo da VPN",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #848"
+  },
+  {
+    "frase": "qual a tensão dos reles de pirapozinho?",
+    "espera": [
+      "usina_helper",
+      "usina_helper_catalogo"
+    ],
+    "origem": "log #882"
+  },
+  {
+    "frase": "qual a tensão dos inversores de ibitinga?",
+    "espera": [
+      "usina_helper",
+      "usina_helper_catalogo"
+    ],
+    "origem": "log #883"
+  },
+  {
+    "frase": "onde esta a string 3 do inversor 4 de ibitinga?",
+    "espera": [
+      "mapa_equipamento"
+    ],
+    "origem": "log #884"
+  },
+  {
+    "frase": "como estão os trackers de ibitinga?",
+    "espera": [
+      "usina_helper",
+      "usina_helper_catalogo"
+    ],
+    "origem": "log #886"
+  },
+  {
+    "frase": "Desativar alarmes de pereiras, motivo, gente trabalhando",
+    "espera": [
+      "alarme_cameras"
+    ],
+    "origem": "log #892",
+    "ou_sem_ferramenta": true
+  },
+  {
+    "frase": "Me de o estoque de botas de epi",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #894"
+  },
+  {
+    "frase": "Qual foi a geracao do matioli mes passado",
+    "espera": [
+      "geracao"
+    ],
+    "origem": "log #896"
+  },
+  {
+    "frase": "Quais botas temos em estoque",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #897"
+  },
+  {
+    "frase": "Você o projeto revisado de CFTV de Pereiras?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #870"
+  },
+  {
+    "frase": "ontem o diogo corrigiu a string parada de tiete, abra a OS, coloque que o cabo estava esticada, e que foi feito a manunteção, ai pode concluir a OS. COloca ele como executor, e tudo mais",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #866"
+  },
+  {
+    "frase": "Quero abrir uma OS para o Diogo, hoje, urgente, na verdade são ••••, uma para Tiete e outra para Pereiras, ••••. As tarefas são essas, •••• entre elas:\nPegar placas SKC\nPegar aspirador\nPegar máscara de solda\nArrumar dois candango para trabalhar em Tiête\nSoltar o serviço em Tiête\nFazer vídeo de reinício dos relés\nArrumar chaveiro para abrir porta almoxarifado SKID 1 Pereiras ou pular pelo lado de dentro e estourar o batente das fechaduras\nArrumar serralheiro para instalar um trinco para cadeado no lugar da fechadura tetra ou comprar um trinco de cadeado e instalar com pararfusos passantes, •••• um cadeado, de preferência de senha\nFazer funcionar centrais de alarme com o MeuGuarda\nInstalar PC Pereiras e passar credenciais acesso para Paulo\nInstalar régua de tomada na cabine no lugar dos nobreaks que não reiniciam sozinho após queda de energia\nValidar com o pessoa do MeuWatt o funcionamento de TODOS os equipamentos de comunicação da cabine\nFazer comunicar as combiners box nos dataloggers\nConfigurar as linhas virtuais em câmeras que faltam\nComprar na cidade e instalar uma fonte POE para a corneta\nInstalar os equipamentos de rede novos que chegaram (ou devolver de emprestado de Tiete)\nFazer fusões de fibra",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #875"
+  },
+  {
+    "frase": "ufv pirapozinho tem quanto de perímetro?",
+    "espera": [
+      "manutencao"
+    ],
+    "origem": "log #888"
   }
 ]
