@@ -55,6 +55,7 @@ from app.services import assistente_campo as campo
 from app.services import assistente_mapa as mapa
 from app.services import assistente_automacoes as auto_bot
 from app.services import assistente_caixa as caixa_bot
+from app.services import assistente_aviso_cliente as aviso_cliente
 from app.services import memoria
 
 log = logging.getLogger("gs.assistente")
@@ -462,7 +463,7 @@ FERRAMENTAS = {**ger.FERRAMENTAS, "manutencao": (manutencao, _MANUTENCAO),
                "lugares_da_equipe": (local.lugares_da_equipe, local.FERRAMENTA_LISTA_LUGARES),
                **helper.FERRAMENTAS, **cad.FERRAMENTAS,
                **par.FERRAMENTAS, **mg.FERRAMENTAS, **campo.FERRAMENTAS, **tv.FERRAMENTAS, **auto_bot.FERRAMENTAS,
-               **caixa_bot.FERRAMENTAS}
+               **caixa_bot.FERRAMENTAS, **aviso_cliente.FERRAMENTAS}
 
 
 #: Mensagem mais velha que isto não é respondida (fica no log como `atrasada`).
@@ -993,6 +994,8 @@ def permitidas(user) -> list[str]:
     if "bot_meuplano" in ativo:
         nomes += ["manutencao", "relatorio_da_os", "informacoes_do_relatorio", "anexar_fotos", "assinar_pdf",
                   "gravar_coordenada", "lugar_da_localizacao", "avaliar_lugar", "lugares_da_equipe", "local_da_usina", "relatorio_sem_cadastro", "alterar_relatorio", "os_sem_cadastro"]
+    if user.perfil == Perfil.GESTOR_EMPRESA:               # avisar o cliente que a equipe chegou/terminou (05/12/2026)
+        nomes += list(aviso_cliente.FERRAMENTAS)
     if "bot_helper" in ativo and helper.configurado():
         nomes += list(helper.FERRAMENTAS)
     nomes += mg.permitidas(user)

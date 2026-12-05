@@ -59,13 +59,13 @@ CATALOGO: list[TipoDeNotificacao] = [
     TipoDeNotificacao(
         tipo="os_iniciada",
         rotulo="Início de manutenção",
-        descricao="Quando o técnico inicia a ordem de serviço na usina.",
+        descricao="Quando a equipe chega à usina: o play na OS, no app do meuPlano.",
         origem="meuPlano",
     ),
     TipoDeNotificacao(
         tipo="os_finalizada",
         rotulo="Fim de operação",
-        descricao="Quando o técnico finaliza a ordem de serviço.",
+        descricao="Quando o técnico fecha a OS. Vai também a quem recebeu o aviso de chegada.",
         origem="meuPlano",
     ),
     TipoDeNotificacao(

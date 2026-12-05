@@ -66,6 +66,15 @@ TEMPLATE_POR_TIPO: dict[str, str] = {
 }
 
 
+#: Os modelos que começam pelo nome de quem recebe ("Olá, {{1}}!"): o primeiro nome vai na frente dos parâmetros.
+COM_NOME = {"gs_manutencao_iniciada", "gs_manutencao_concluida"}
+
+
+def parametros_para(template: str, nome: str, parametros: list[str]) -> list[str]:
+    return [(nome or "").split()[0] if (nome or "").strip() else "cliente", *parametros] \
+        if template in COM_NOME else parametros
+
+
 @dataclass(frozen=True)
 class Evento:
     """Algo que aconteceu numa usina, pronto para virar mensagem."""
@@ -134,7 +143,7 @@ def _mes_por_extenso(d: date) -> str:
 # ── leitura dos upstreams ───────────────────────────────────────────────────
 
 
-def _usinas_com_interesse(db: Session, tipo: str) -> dict[int, PlantLink]:
+def _usinas_com_interesse(db: Session, tipo: str | tuple[str, ...]) -> dict[int, PlantLink]:
     """As usinas em que ALGUÉM marcou este tipo — o universo que vale a pena consultar.
 
     Sem este filtro o motor leria todas as usinas a cada volta para descobrir, no fim, que
@@ -142,13 +151,16 @@ def _usinas_com_interesse(db: Session, tipo: str) -> dict[int, PlantLink]:
     """
     from app.models.notificacao import NotificacaoPreferencia
 
+    tipos = (tipo,) if isinstance(tipo, str) else tipo
     ids = set(
         db.scalars(
             select(NotificacaoPreferencia.plant_link_id).where(
-                NotificacaoPreferencia.tipo == tipo
+                NotificacaoPreferencia.tipo.in_(tipos)
             )
         ).all()
     )
+    if "os_finalizada" in tipos:                           # quem soube da chegada hoje fica sabendo do fim
+        ids |= set(_avisados_da_chegada(db, hoje_na_usina()))
     if not ids:
         return {}
     links = db.scalars(
@@ -285,17 +297,60 @@ async def _coletar_parada_micro(db: Session, rel: Relatorio) -> list[Evento]:
     return eventos
 
 
-async def _coletar_manutencao(db: Session, rel: Relatorio, tipo: str) -> list[Evento]:
-    """OS agendada para hoje (`os_iniciada`) ou fechada hoje (`os_finalizada`).
+def chave_da_chegada(plant_link_id: int, dia: date) -> str:
+    """Uma mensagem de chegada por usina por dia, venha do motor ou do bot (`assistente_aviso_cliente`): duas OS na
+    mesma visita, ou o gestor avisando antes do play no app, não mandam duas."""
+    return f"os_iniciada:{plant_link_id}:{dia.isoformat()}"
 
-    `closed_at` é o que o meuPlano preenche de fato quando o serviço termina — o `status`
-    é texto livre e não serve de gatilho. Para o começo não existe campo equivalente, e
-    por isso o gatilho é a data agendada: é o que o sistema sabe, e o texto do modelo diz
-    exatamente isso, sem afirmar que o técnico já chegou.
+
+def _avisados_da_chegada(db: Session, dia: date) -> list[int]:
+    """As usinas cuja chegada de hoje saiu a alguém (a do bot também): o fim do serviço vai a quem soube do começo —
+    a mensagem de chegada promete "avisaremos quando o serviço terminar"."""
+    return [int(c.split(":")[1]) for c in db.scalars(
+        select(NotificacaoEnviada.chave).where(NotificacaoEnviada.chave.like(f"os_iniciada:%:{dia.isoformat()}"),
+                                               NotificacaoEnviada.status != "falhou")).all()]
+
+
+def _destinos(db: Session, evento: Evento) -> list[catalogo.Destino]:
+    """Quem recebe: quem marcou o tipo. O fim do serviço vai também a quem marcou a chegada e a quem recebeu a chegada
+    de hoje (inclusive a mandada pelo bot), porque ela promete o aviso do fim."""
+    lista = catalogo.destinos(db, evento.tipo, evento.plant_link_id)
+    if evento.tipo == "os_finalizada":
+        from app.models.contato import ContatoUsina
+        lista += catalogo.destinos(db, "os_iniciada", evento.plant_link_id)
+        for n in db.scalars(select(NotificacaoEnviada).where(
+                NotificacaoEnviada.chave == chave_da_chegada(evento.plant_link_id, hoje_na_usina()),
+                NotificacaoEnviada.status != "falhou")).all():
+            if n.user_id and (u := db.get(User, n.user_id)) and catalogo.apto(u):
+                lista.append(catalogo.Destino("cliente", u.id, u.nome, u.telefone or ""))
+            elif n.contato_id and (c := db.get(ContatoUsina, n.contato_id)) and c.ativo and c.apto:
+                lista.append(catalogo.Destino("contato", c.id, c.nome, c.telefone))
+    vistos: set[tuple[str, int]] = set()
+    return [d for d in lista if (d.especie, d.id) not in vistos and not vistos.add((d.especie, d.id))]
+
+
+def _hhmm(t: datetime) -> str:
+    return t.astimezone(BRT).strftime("%H:%M")
+
+
+def servico_da_os(o: dict) -> str:
+    """O que a equipe foi fazer, em uma linha (a Meta recusa parâmetro com quebra de linha): o objetivo da OS."""
+    texto = " ".join(str(o.get("objetivo") or "").split())
+    return (texto[:147] + "…" if len(texto) > 150 else texto) or f"manutenção (OS {o.get('id')})"
+
+
+async def _coletar_manutencao(db: Session, rel: Relatorio, tipo: str) -> list[Evento]:
+    """A equipe CHEGOU hoje (`os_iniciada`) ou fechou a OS hoje (`os_finalizada`).
+
+    A chegada é o primeiro play do dia (START/RESUME) no cronômetro da OS, no app do meuPlano: o modelo diz "nossa
+    equipe chegou à usina às HH:MM", e a data agendada não prova que alguém chegou (o gatilho antigo). O fim é o
+    `closed_at`, o que o meuPlano preenche quando o técnico fecha a OS.
     """
+    from app.services.trava_de_horario import instante
+
     hoje = hoje_na_usina()
     eventos: list[Evento] = []
-    for link in _usinas_com_interesse(db, tipo).values():
+    for link in _usinas_com_interesse(db, tipo if tipo == "os_iniciada" else (tipo, "os_iniciada")).values():
         if not link.mp_usina_id:
             continue
         dono = _leitor(db, link.id, Produto.MEUPLANO)
@@ -314,29 +369,37 @@ async def _coletar_manutencao(db: Session, rel: Relatorio, tipo: str) -> list[Ev
                 continue
             os_id = o.get("id")
             if tipo == "os_iniciada":
-                quando = str(o.get("scheduled_date") or "")[:10]
-                if quando != hoje.isoformat():
+                if o.get("status") != "EM_EXECUCAO":
+                    continue
+                try:
+                    logs = (await cliente.cronometro_da_ordem(os_id)).get("logs") or []
+                except Exception as exc:  # noqa: BLE001
+                    rel.avisos.append(f"{link.nome}: cronômetro da OS {os_id} indisponível ({exc}).")
+                    continue
+                plays = sorted(t for g in logs if g.get("kind") in ("START", "RESUME")
+                               and (t := instante(g.get("at"))) and t.astimezone(BRT).date() == hoje)
+                if not plays:
                     continue
                 eventos.append(
                     Evento(
                         tipo=tipo,
                         plant_link_id=link.id,
-                        chave=f"os_iniciada:{os_id}",
-                        parametros=[link.nome, _data(hoje), str(os_id)],
-                        evento_em=datetime.now(UTC),       # a agenda de hoje: o aviso é a própria emissão
+                        chave=chave_da_chegada(link.id, hoje),
+                        parametros=[link.nome, _hhmm(plays[0]), servico_da_os(o)],
+                        evento_em=plays[0],
                     )
                 )
             else:
-                fechada = str(o.get("closed_at") or "")[:10]
-                if fechada != hoje.isoformat():
+                fechada = instante(o.get("closed_at"))
+                if fechada is None or fechada.astimezone(BRT).date() != hoje:
                     continue
                 eventos.append(
                     Evento(
                         tipo=tipo,
                         plant_link_id=link.id,
                         chave=f"os_finalizada:{os_id}",
-                        parametros=[link.nome, _data(hoje)],
-                        evento_em=o.get("closed_at"),
+                        parametros=[link.nome, _hhmm(fechada), servico_da_os(o)],
+                        evento_em=fechada,
                     )
                 )
     return eventos
@@ -448,7 +511,7 @@ async def _entregar(db: Session, evento: Evento, rel: Relatorio, *, simular: boo
     nome_usina = usina.nome if usina else str(evento.plant_link_id)
     template = TEMPLATE_POR_TIPO[evento.tipo]
 
-    for destino in catalogo.destinos(db, evento.tipo, evento.plant_link_id):
+    for destino in _destinos(db, evento):
         ja = (
             catalogo.ja_enviada(db, destino.id, evento.chave)
             if destino.especie == "cliente"
@@ -493,7 +556,7 @@ async def _entregar(db: Session, evento: Evento, rel: Relatorio, *, simular: boo
             r = await gateway.enviar_template(
                 telefone=destino.telefone,
                 template=template,
-                parametros=evento.parametros,
+                parametros=parametros_para(template, destino.nome, evento.parametros),
                 origem=f"motor:{evento.tipo}",
                 evento_em=evento.evento_em,
             )

@@ -345,6 +345,10 @@ class MeuPlanoClient:
             return dados.get("items") or dados.get("results") or []
         return dados or []
 
+    async def cronometro_da_ordem(self, so_id: int) -> dict[str, Any]:
+        """O cronômetro da OS no app (`logs`: START/PAUSE/RESUME/FINISH com `at`): o play é a equipe começando."""
+        return await self._get(f"/api/v1/meuacesso/service-orders/{so_id}/time-logs")
+
     async def ordem_servico(self, so_id: int) -> dict[str, Any]:
         return await self._get(f"/api/v1/meuacesso/service-orders/{so_id}")
 
