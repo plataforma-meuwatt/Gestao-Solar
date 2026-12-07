@@ -4141,5 +4141,19 @@
    "mapa_equipamento"
   ],
   "origem": "log #887"
+ },
+ {
+  "frase": "Me de a imagem da camera termica 10 de porto ferreira",
+  "espera": [
+   "foto_camera"
+  ],
+  "origem": "log #904"
+ },
+ {
+  "frase": "Me dê o plano de manutenção de Tiete",
+  "espera": [
+   "manutencao"
+  ],
+  "origem": "log #906"
  }
 ]
