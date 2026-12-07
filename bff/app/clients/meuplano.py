@@ -810,6 +810,15 @@ class MeuPlanoClient:
                             data={"description": descricao})
         return r.json()
 
+    async def foto_do_zelador(self, usina_id: int, nome: str, conteudo: bytes, tipo: str | None,
+                              legenda: str) -> dict[str, Any]:
+        """A foto da roçagem do zelador autônomo: lá acha a OS de roçagem aberta dele na usina, ou abre uma, e anexa
+        (`{os_id, tarefa_id, criada, fotos, usina}`; quem não é zelador da usina, 403). Pedido aos zeladores, 07/12/2026."""
+        r = await self._req("POST", "/api/v1/meuacesso/rocagem/zelador/fotos", timeout=120,
+                            files={"arquivos": (nome, conteudo, tipo or "application/octet-stream")},
+                            data={"usina_id": str(usina_id), "legenda": legenda})
+        return r.json()
+
     async def abrir_ficha(self, task_id: int, autor: str) -> dict[str, Any]:
         """A ficha (sessão de execução) da tarefa, como o app de campo a abre: `review` não muda a situação de nada.
         Devolve `test_asset_id`, `session_id` e `session_status`; tarefa coletiva ou sem equipamento dá 400."""

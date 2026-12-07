@@ -538,6 +538,17 @@ conector do meuguarda também, nesse do GS") não tem conector próprio: as LEIT
 (estado e alarmes abertos, eventos de um período, a foto de agora como imagem), com o acesso ao meuGuarda; o link ao
 vivo fica de fora (abre a câmera sem login).
 
+### Zelador autônomo: foto da roçagem sem conversa (07/12/2026)
+
+O dono: "quando eles mandarem foto roçando a usina, que o bot NÃO negue, não faça perguntas, só fala: Foto salva …
+POUCA interação … ISSO SÓ FUNCIONA para zelador autônomo". O zelador é TÉCNICO da O&M com UMA usina concedida
+(`gs_user_plant_access`; Jaime/Pirapozinho, David/Ouro Fino, Marcos/Tietê: contas 35–37). Com concessão, o recorte do
+bot do técnico é a concessão, não a carteira (`assistente_geracao.usinas_do_bot`). A foto vai antes da IA a
+`assistente_zelador.salvar` → `POST /api/v1/meuacesso/rocagem/zelador/fotos` do meuPlano com o token DELE; lá acha a OS
+de roçagem aberta dele ou abre uma, e uma automação de lá a fecha com 7 dias e registra a roçada. 403/404 de lá = a
+foto segue o caminho de sempre. meuWatt: técnico de campo só da usina dele; helper nunca; meuGuarda: acesso sem a
+atuação (`bot_meuguarda` falso). Pedido ao meuPlano: `/root/DEVV/Gestao Solar/PEDIDO-ZELADORES-MEUPLANO.md`.
+
 ### Automações e memória do bot (Plano Assistente GS, 26/11/2026)
 
 O dono: "tudo é gatilho, ação e onde enviar. Gatilho são todos os parâmetros do meuWatt, meuPlano e até mesmo meuGuarda.

@@ -303,3 +303,44 @@ def test_leva_nova_de_fotos_dez_minutos_depois_comeca_do_zero(monkeypatch):
     agora[0] += f.NOVA_LEVA_S + 1
     f.guardar("+5517997377626", {"id": 3, "tipo": "image"})
     assert [x["id"] for x in f.recebidas("+5517997377626")] == [3]
+
+
+# --------------------------------------------------------------------------- o zelador autônomo (07/12/2026)
+def _zelador(db, mp_usina_id=39):
+    from app.models.plant import PlantLink
+    from app.models.user import UserPlantAccess
+    p = _pessoa(db)
+    u = PlantLink(mw_plant_slug="pirapozinho", mp_usina_id=mp_usina_id, nome="Pirapozinho")
+    db.add(u)
+    db.commit()
+    db.add(UserPlantAccess(user_id=p.id, plant_link_id=u.id))
+    db.commit()
+    return p
+
+
+async def test_o_zelador_manda_foto_e_o_bot_so_diz_foto_salva(db, cenario):
+    p = _zelador(db)
+    chamadas = []
+
+    async def _foto_do_zelador(usina, nome, conteudo, tipo, legenda):
+        chamadas.append((usina, conteudo, legenda))
+        return {"os_id": 1900, "tarefa_id": 9400, "criada": len(chamadas) == 1, "fotos": 1, "usina": "Pirapozinho"}
+
+    cenario.mp.foto_do_zelador = _foto_do_zelador
+    await asyncio.gather(*(assistente.atender(_foto(p, i, "antes" if i == 1 else "")) for i in (1, 2, 3)))
+    assert cenario.bot.llm == []                                          # sem IA, sem pergunta, sem Sim
+    assert cenario.bot.enviados[-1] == "📷 3 fotos salvas."
+    assert chamadas == [(39, b"JPG1", "antes"), (39, b"JPG2", ""), (39, b"JPG3", "")]
+    assert p.id not in h.PENDENTES and fotos.recebidas(p.telefone) == []
+
+
+async def test_quem_o_meuplano_nao_reconhece_como_zelador_segue_o_caminho_de_sempre(db, cenario):
+    p = _zelador(db)
+
+    async def _recusa(*a):
+        raise _erro(403, "Você não é zelador desta usina.")
+
+    cenario.mp.foto_do_zelador = _recusa
+    await assistente.atender(_foto(p, 1, "tarefa 9331"))
+    assert cenario.bot.llm == ["[📷 1 foto(s) recebida(s), ainda não anexada(s)] tarefa 9331"]
+    assert h.PENDENTES[p.id].resumo.startswith("Anexar 1 foto(s)")

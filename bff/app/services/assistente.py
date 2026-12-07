@@ -40,6 +40,7 @@ from app.models.user import Perfil, User
 from app.services import assistente_geracao as ger
 from app.services import assistente_cadastro as cad
 from app.services import assistente_fotos as fotos
+from app.services import assistente_zelador as zelador
 from app.services import assistente_pdf as pdf
 from app.services import esqueci_a_senha
 from app.services import assistente_conta as conta
@@ -1232,7 +1233,7 @@ async def _llm(mensagens: list[dict], ferramentas: list[dict], obrigatoria: bool
 #: coleta"). Pelo módulo da ferramenta; `None` = não lê dado nenhum (formulário, busca no catálogo).
 FONTE_DO_MODULO = {"assistente_geracao": "meuWatt", "assistente_series": "meuWatt", "assistente_paradas": "meuWatt",
                    "assistente_conta": "meuWatt", "assistente": "meuPlano", "assistente_relatorio": "meuPlano",
-                   "assistente_fotos": "meuPlano", "assistente_pdf": "meuPlano", "assistente_local": "meuPlano",
+                   "assistente_fotos": "meuPlano", "assistente_zelador": "meuPlano", "assistente_pdf": "meuPlano", "assistente_local": "meuPlano",
                    "assistente_campo": "meuPlano", "assistente_helper": "helper", "assistente_meuguarda": "meuGuarda",
                    "assistente_termovision": "TermoVision", "assistente_automacoes": "Gestão Solar",
                    "assistente_cadastro": "Gestão Solar", "assistente_mapa": "mapa da usina no Gestão Solar",
@@ -2163,6 +2164,18 @@ async def _atender(evento: dict) -> None:
             if avaliacao_dados is not None and desarmada is not None \
                     and desarmada.resumo.startswith("Marcar como ") and desarmada.resumo.endswith(avaliacao_dados["nome"]):
                 nota = ""         # o formulário é a mesma marcação, com as estrelas: o Sim dela não "foi cancelado"
+        if fotos.e_foto(evento) and not esperava and zelador.usina_do_zelador(db, user) is not None:
+            # o zelador autônomo: a foto vai direto à roçagem dele, sem IA, sem Sim, sem pergunta (07/12/2026)
+            if not await fotos.e_a_ultima(telefone, evento.get("id")):
+                _registrar(db, telefone, user, "respondeu", pergunta="[📷 foto]", resposta="[junto com as fotos seguintes]",
+                           inicio=inicio, em=enviada)
+                return
+            if (curta := await zelador.salvar(db, user, telefone)) is not None:
+                fim.set()
+                saiu = await _texto(telefone, curta + nota)
+                _registrar(db, telefone, user, "respondeu" if saiu else "erro", pergunta="[📷 foto do zelador]",
+                           resposta=curta, ferramentas=["foto_do_zelador"], inicio=inicio, em=enviada)
+                return
         if not texto and fotos.e_foto(evento):
             if not await fotos.e_a_ultima(telefone, evento.get("id")):
                 _registrar(db, telefone, user, "respondeu", pergunta="[📷 foto]", resposta="[junto com as fotos seguintes]",

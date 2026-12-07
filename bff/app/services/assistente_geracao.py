@@ -110,6 +110,8 @@ def usinas_do_bot(db: Session, user) -> list:
     from app.services import empresas
 
     if user.perfil is Perfil.TECNICO:
+        if concedidas := usinas_do_usuario(db, user):     # o zelador autônomo: só as usinas dele (07/12/2026)
+            return concedidas
         minhas = empresas.empresas_da_conta(db, user)
         return list(db.scalars(
             select(PlantLink).where(PlantLink.empresa_id.in_(minhas), PlantLink.ativo).order_by(PlantLink.nome)
