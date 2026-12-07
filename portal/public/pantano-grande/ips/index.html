@@ -22,7 +22,8 @@
   header img { width:40px; height:40px }
   h1 { font:700 1.35rem/1.2 Figtree,system-ui,sans-serif; margin:0 }
   .sub { color:var(--mut); margin:0; font-size:.9rem }
-  .aviso { background:var(--card); border:1px solid var(--linha); border-left:4px solid var(--ac); border-radius:10px; padding:12px 14px; font-size:.92rem }
+  .aviso p { margin:0 }
+  .aviso { display:grid; gap:6px; background:var(--card); border:1px solid var(--linha); border-left:4px solid var(--ac); border-radius:10px; padding:12px 14px; font-size:.92rem }
   h2 { font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--mut); margin:0 0 6px }
   ul { list-style:none; margin:0; padding:0; background:var(--card); border:1px solid var(--linha); border-radius:10px; overflow:hidden }
   li + li { border-top:1px solid var(--linha) }
@@ -44,43 +45,46 @@
     </div>
   </header>
 
-  <p class="aviso">Só abre quem está <b>conectado à rede da usina</b> (cabo ou Wi-Fi de lá). Fora dela os links não respondem.
-    Se o navegador avisar que a página "não é segura", é normal: os equipamentos não têm certificado.</p>
+  <div class="aviso">
+    <p>1. Conecte o celular ou o notebook na <b>rede da usina</b> (cabo ou Wi-Fi de lá). Fora dela os links não abrem.</p>
+    <p>2. Toque no equipamento.</p>
+    <p>3. Se aparecer <b>"Sua conexão não é particular"</b> (ou "não é segura"), é normal: toque em <b>Avançado</b> e depois em <b>Continuar para 192.168.100…</b> No Firefox: <b>Avançado</b> → <b>Aceitar o risco e continuar</b>.</p>
+  </div>
 
   <section>
     <h2>Dataloggers</h2>
     <ul>
-      <li><a href="http://192.168.100.241" target="_blank" rel="noopener"><span class="nome">Logger Skid 1</span><span class="ip">192.168.100.241</span></a></li>
-      <li><a href="http://192.168.100.242" target="_blank" rel="noopener"><span class="nome">Logger Skid 2</span><span class="ip">192.168.100.242</span></a></li>
-      <li><a href="http://192.168.100.243" target="_blank" rel="noopener"><span class="nome">Logger Skid 3</span><span class="ip">192.168.100.243</span></a></li>
+      <li><a href="https://192.168.100.241" target="_blank" rel="noopener"><span class="nome">Logger Skid 1</span><span class="ip">192.168.100.241</span></a></li>
+      <li><a href="https://192.168.100.242" target="_blank" rel="noopener"><span class="nome">Logger Skid 2</span><span class="ip">192.168.100.242</span></a></li>
+      <li><a href="https://192.168.100.243" target="_blank" rel="noopener"><span class="nome">Logger Skid 3</span><span class="ip">192.168.100.243</span></a></li>
     </ul>
   </section>
 
   <section>
     <h2>Proteção e gateways</h2>
     <ul>
-      <li><a href="http://192.168.100.180" target="_blank" rel="noopener"><span class="nome">Relé de proteção</span><span class="ip">192.168.100.180</span></a></li>
-      <li><a href="http://192.168.100.151" target="_blank" rel="noopener"><span class="nome">Gateway de I/O</span><span class="ip">192.168.100.151</span></a></li>
-      <li><a href="http://192.168.100.152" target="_blank" rel="noopener"><span class="nome">Gateway do medidor (SSU)</span><span class="ip">192.168.100.152</span></a></li>
+      <li><div class="so"><span class="nome">Relé de proteção</span><span class="ip">192.168.100.180</span></div></li>
+      <li><div class="so"><span class="nome">Gateway de I/O</span><span class="ip">192.168.100.151</span></div></li>
+      <li><div class="so"><span class="nome">Gateway do medidor (SSU)</span><span class="ip">192.168.100.152</span></div></li>
     </ul>
   </section>
 
   <section>
     <h2>Rede</h2>
     <ul>
-      <li><a href="http://192.168.100.252" target="_blank" rel="noopener"><span class="nome">Roteador principal</span><span class="ip">192.168.100.252</span></a></li>
+      <li><a href="https://192.168.100.252" target="_blank" rel="noopener"><span class="nome">Roteador principal</span><span class="ip">192.168.100.252</span></a></li>
       <li><a href="http://192.168.100.161" target="_blank" rel="noopener"><span class="nome">Roteador Skid 1</span><span class="ip">192.168.100.161</span></a></li>
       <li><a href="http://192.168.100.162" target="_blank" rel="noopener"><span class="nome">Roteador Skid 2</span><span class="ip">192.168.100.162</span></a></li>
       <li><a href="http://192.168.100.163" target="_blank" rel="noopener"><span class="nome">Roteador Skid 3</span><span class="ip">192.168.100.163</span></a></li>
-      <li><a href="http://192.168.100.164" target="_blank" rel="noopener"><span class="nome">Roteador Subestação</span><span class="ip">192.168.100.164</span></a></li>
+      <li><div class="so"><span class="nome">Roteador Subestação</span><span class="ip">192.168.100.164</span></div></li>
       <li><a href="http://192.168.100.230" target="_blank" rel="noopener"><span class="nome">Switch do rack</span><span class="ip">192.168.100.230</span></a></li>
       <li><a href="http://192.168.100.141" target="_blank" rel="noopener"><span class="nome">Switch Skid 2</span><span class="ip">192.168.100.141</span></a></li>
-      <li><a href="http://192.168.100.142" target="_blank" rel="noopener"><span class="nome">Switch Subestação</span><span class="ip">192.168.100.142</span></a></li>
+      <li><div class="so"><span class="nome">Switch Subestação</span><span class="ip">192.168.100.142</span></div></li>
       <li><div class="so"><span class="nome">PC da usina (área de trabalho remota)</span><span class="ip">192.168.100.2</span></div></li>
     </ul>
   </section>
 
-  <footer>Gestão Solar · lista de 07/12/2026</footer>
+  <footer>Itens em cinza não têm página para abrir no navegador.<br>Gestão Solar · lista de 07/12/2026</footer>
 </main>
 </body>
 </html>
