@@ -1,19 +1,32 @@
-"""A foto do ZELADOR AUTÔNOMO, quase sem conversa (pedido do Renan, 07/12/2026: "quando eles mandarem foto roçando a
-usina, que o bot NÃO negue, não faça perguntas, só fala: Foto salva … POUCA interação. Aí o bot se vira, se tiver OS de
-roçagem aberta ele coloca a foto, senão tiver ele abre … ISSO SÓ FUNCIONA para zelador autônomo"; 08/12: "Pede: Roçada
-ou veneno. Roçada: Antes, depois ou durante").
+"""O ZELADOR AUTÔNOMO pelo WhatsApp: as fotos da roçagem e do veneno salvas sem burocracia, num tom de gente.
 
-O zelador é técnico da O&M com UMA usina concedida (Jaime/Pirapozinho, David/Ouro Fino, Marcos/Tietê). Chegou a foto,
-o bot pergunta com botões "Roçada ou veneno?" e, na roçada, "Antes, durante ou depois?" (a legenda que já diz pula a
-pergunta). Respondido, a foto vai ao meuPlano com o token DELE (`foto_do_zelador`), e lá a regra decide: acha a OS
-aberta dele daquele serviço ou abre uma; uma automação de lá a fecha com 7 dias. Sem IA e sem Sim. Se o meuPlano
-disser, pela legenda completa, que a pessoa não é zelador daquela usina (403/404), a foto segue o caminho de sempre.
+Pedidos do Renan: "quando eles mandarem foto roçando a usina, que o bot NÃO negue, não faça perguntas … POUCA
+interação … ISSO SÓ FUNCIONA para zelador autônomo" (07/12/2026); "Pede: Roçada ou veneno. Roçada: Antes, depois ou
+durante" e "Acabei usina, aí o bot entende se foi veneno ou roçagem ou ambos e finaliza a OS" (08/12); e, no mesmo dia:
+"se o cara enviar uma foto agora, outra depois, vai salvando, aí de vez em quando você pede: essa foto é de antes ainda
+ou mudou? … uma IA analisando horários, forma do cara responder … o bot imite mais um humano … trate cada um dos
+zeladores conforme seu perfil".
+
+Quem DECIDE é o código: o serviço (roçada | veneno) e o momento (antes | durante | depois) de cada foto, salvar ou
+perguntar, quando conferir, quando fechar. O contexto vem do meuPlano (as OS abertas pelo fluxo, com a última foto e o
+último momento, no `/rocagem/zelador/eu`) e do que o zelador disse por último. A IA só faz duas coisas:
+- ENTENDER o texto livre dele com a conversa aberta (`_entender`, uma ferramenta obrigatória): o serviço, o momento,
+  se acabou, ou outro assunto (que segue para o bot de sempre);
+- FALAR (`_falar`): escreve a resposta a partir dos FATOS que o código montou, no jeito dele (as últimas mensagens dele
+  do Log do bot, com a hora). Ela não acrescenta fato; sem ela (lenta, fora do ar), vai a frase fixa — a foto já foi
+  salva antes.
+
+O zelador é técnico da O&M com UMA usina concedida (Jaime/Pirapozinho, David/Ouro Fino, Marcos/Tietê). Se o meuPlano
+disser que a pessoa não é zelador daquela usina (403/404), a foto segue o caminho de sempre.
 """
 
+import asyncio
+import json
 import logging
 import re
 import unicodedata
-from time import monotonic
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select
@@ -25,23 +38,33 @@ from app.services import assistente_fotos as fotos
 
 log = logging.getLogger(__name__)
 
+BRT = ZoneInfo("America/Sao_Paulo")
 SERVICOS = {"rocada": "Roçada", "veneno": "Veneno"}
 MOMENTOS = {"antes": "Antes", "durante": "Durante", "depois": "Depois"}
+_NOME = {"rocada": "roçada", "veneno": "veneno"}
 PREFIXO = "zl:"
-#: A pergunta em aberto de cada número: o serviço já dito e quando. Vale o mesmo que as fotos guardadas (30 min).
-#: ponytail: em memória, como as fotos; o deploy esquece, e ele manda de novo.
-_ESTADO: dict[str, dict] = {}
+#: ponytail: os prazos do primeiro dia, a ajustar com o uso: conferir o momento depois de 45 min no mesmo; o contexto
+#: (o serviço e o momento da última foto) vale 6 h; a pergunta em aberto, 30 min (o tempo das fotos guardadas).
+CONFERIR_APOS = timedelta(minutes=45)
+CONTEXTO_VALE = timedelta(hours=6)
+PERGUNTA_VALE = timedelta(minutes=30)
+TETO_IA_S = 15
+_DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+
+#: Em memória (o deploy esquece; o contexto que importa mora no meuPlano): a pergunta em aberto, o que o zelador disse
+#: por último e desde quando o momento de agora não é conferido.
+_PERGUNTA: dict[str, dict] = {}
+_DITO: dict[str, dict] = {}
+_CONFERIDO: dict[str, datetime] = {}
+
 VENCIDA = "Essas fotos já foram salvas ou passaram de 30 minutos. Se faltou alguma, mande de novo."
 NAO_RECONHECIDO = "⚠️ O meuPlano não reconheceu você como zelador desta usina. Nada foi salvo: fale com a Splendor."
+FALHOU = "⚠️ Não consegui salvar agora. Mande a foto de novo daqui a pouco."
+_ACABEI = re.compile(r"\b(acabei|acabamos|terminei|terminamos|finalizei|finalizamos|conclui|concluimos|encerrei)\b")
 
 
-def usina_do_zelador(db, user) -> int | None:
-    """A usina do meuPlano do zelador: técnico com UMA usina concedida, ligada ao meuPlano e com o bot do meuPlano."""
-    if user.perfil is not Perfil.TECNICO or "bot_meuplano" not in user.bot_ativo:
-        return None
-    ids = db.scalars(select(PlantLink.mp_usina_id).join(UserPlantAccess, UserPlantAccess.plant_link_id == PlantLink.id)
-                     .where(UserPlantAccess.user_id == user.id, PlantLink.ativo)).all()
-    return ids[0] if len(ids) == 1 and ids[0] else None
+def _agora() -> datetime:
+    return datetime.now(BRT)
 
 
 def _sem_acento(texto: str | None) -> str:
@@ -49,61 +72,294 @@ def _sem_acento(texto: str | None) -> str:
 
 
 def _ler(texto: str | None) -> tuple[str | None, str | None]:
-    """O serviço e o momento ditos num texto ("antes da roçada", "veneno")."""
+    """O serviço e o momento ditos com todas as letras ("antes da roçada", "veneno")."""
     t = _sem_acento(texto)
     servico = "veneno" if "venen" in t else "rocada" if re.search(r"\broc[ae]", t) else None
     return servico, next((m for m in MOMENTOS if re.search(rf"\b{m}\b", t)), None)
 
 
-def _pergunta(servico: str | None) -> tuple[str, list[dict]]:
-    if servico is None:
-        return "📷 Roçada ou veneno?", [{"id": PREFIXO + k, "titulo": v} for k, v in SERVICOS.items()]
-    return "📷 Antes, durante ou depois?", [{"id": PREFIXO + k, "titulo": v} for k, v in MOMENTOS.items()]
+def _quando(iso: str | None) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=BRT)
+    except (TypeError, ValueError):
+        return None
 
 
-def _completo(st: dict) -> bool:
-    return st["servico"] == "veneno" or (st["servico"] == "rocada" and st["momento"] is not None)
+def usina_do_zelador(db, user) -> int | None:
+    """A usina do meuPlano do zelador: técnico com UMA usina concedida, ligada ao meuPlano e com o bot do meuPlano."""
+    return (_usina(db, user) or (None, None))[0]
 
 
+def _usina(db, user) -> tuple[int, str] | None:
+    if user.perfil is not Perfil.TECNICO or "bot_meuplano" not in user.bot_ativo:
+        return None
+    linhas = db.execute(select(PlantLink.mp_usina_id, PlantLink.nome)
+                        .join(UserPlantAccess, UserPlantAccess.plant_link_id == PlantLink.id)
+                        .where(UserPlantAccess.user_id == user.id, PlantLink.ativo)).all()
+    return (linhas[0][0], linhas[0][1]) if len(linhas) == 1 and linhas[0][0] else None
+
+
+def _mp(db, user):
+    from app.services.vinculos import SemConexao, cliente_meuplano
+    try:
+        mp = cliente_meuplano(db, user.id, so_proprio=True)
+    except SemConexao:
+        return None
+    db.commit()                                           # solta a conexão enquanto o meuPlano responde
+    return mp
+
+
+async def _contexto(mp, telefone: str, usina: int) -> dict:
+    """O serviço e o momento de agora: a última foto das OS abertas (meuPlano) ou o que ele disse depois dela."""
+    ctx: dict = {"servico": None, "momento": None, "em": None}
+    try:
+        eu = await mp.zelador_eu()
+    except Exception:                                     # noqa: BLE001 (sem o contexto de lá, pergunta)
+        log.info("zelador: o /eu não respondeu")
+        eu = {}
+    for u in eu.get("usinas") or []:
+        if u.get("id") != usina:
+            continue
+        for a in u.get("abertas") or []:
+            em = _quando(a.get("ultima_foto_em")) or _quando(a.get("aberta_em"))
+            if em and (ctx["em"] is None or em > ctx["em"]):
+                ctx = {"servico": a.get("servico"), "momento": a.get("ultimo_momento"), "em": em}
+    if (d := _DITO.get(telefone)) and (ctx["em"] is None or d["em"] >= ctx["em"]):
+        mesmo = d["servico"] in (None, ctx["servico"])
+        ctx = {"servico": d["servico"] or ctx["servico"],
+               "momento": d["momento"] or (ctx["momento"] if mesmo else None), "em": d["em"]}
+    if ctx["em"] is not None and _agora() - ctx["em"] > CONTEXTO_VALE:
+        ctx["momento"] = None                             # outro turno: o "antes" de ontem não vale hoje
+    if ctx["servico"] != "rocada":
+        ctx["momento"] = None
+    return ctx
+
+
+def _botoes(o_que: str, momento: str | None = None) -> list[dict]:
+    if o_que == "servico":
+        return [{"id": PREFIXO + k, "titulo": v} for k, v in SERVICOS.items()]
+    return [{"id": PREFIXO + k, "titulo": ("Ainda antes" if k == "antes" == momento else v)}
+            for k, v in MOMENTOS.items()]
+
+
+def _perguntar(telefone: str, o_que: str, servico: str | None = None) -> None:
+    _PERGUNTA[telefone] = {"o_que": o_que, "servico": servico, "em": _agora()}
+
+
+# --------------------------------------------------------------------------- as fotos
 async def ao_receber(db, user, telefone: str) -> tuple[str, list[dict] | None] | None:
-    """Na última foto do álbum: salva (a legenda já disse tudo) ou pergunta. None = o caminho de sempre."""
+    """Na última foto do álbum: salva com o contexto de agora (e às vezes confere se mudou) ou pergunta o que falta.
+    None = o caminho de sempre."""
+    if (u := _usina(db, user)) is None or not (lista := fotos.recebidas(telefone)) or (mp := _mp(db, user)) is None:
+        return None
+    usina, nome = u
+    legenda = " ".join(f["legenda"] for f in lista if f["legenda"])
+    servico, momento = _ler(legenda)
+    if legenda and not (servico and (momento or servico == "veneno")):
+        e = await _entender(db, user, legenda, nome, None)
+        servico, momento = servico or e.get("servico"), momento or e.get("momento")
+    ctx = await _contexto(mp, telefone, usina)
+    if servico or momento:
+        _DITO[telefone] = {"servico": servico, "momento": momento, "em": _agora()}
+        _CONFERIDO[telefone] = _agora()                   # ele acabou de dizer: não precisa conferir
+    servico = servico or ctx["servico"] or ("rocada" if momento else None)
+    momento = None if servico == "veneno" else momento or (ctx["momento"] if servico == ctx["servico"] else None)
+    if servico is None:
+        _perguntar(telefone, "servico")
+        return await _falar(db, user, nome, [f"chegaram {fotos.quantos(lista)}, ainda não salvas"],
+                            "é roçada ou veneno?", "📷 Roçada ou veneno?"), _botoes("servico")
+    if servico == "rocada" and momento is None:
+        _perguntar(telefone, "momento", servico)
+        return await _falar(db, user, nome, [f"chegaram {fotos.quantos(lista)} da roçada, ainda não salvas"],
+                            "é de antes, durante ou depois da roçada?", "📷 Antes, durante ou depois?"), _botoes("momento")
+    feito = await _salvar(mp, usina, telefone, servico, momento)
+    if feito is None:
+        return None
+    fatos = [feito["fato"]]
+    pergunta = padrao = None
+    desde = _CONFERIDO.setdefault(telefone, _agora())
+    if feito["salvas"] and momento in ("antes", "durante") and _agora() - desde >= CONFERIR_APOS:
+        _CONFERIDO[telefone] = _agora()
+        _perguntar(telefone, "mudou", servico)
+        pergunta = f"as fotos continuam sendo de {momento} da roçada ou já mudou?"
+        padrao = f"Ainda é {momento} ou já mudou?"
+    texto = await _falar(db, user, nome, fatos, pergunta, feito["frase"] + (f" {padrao}" if padrao else ""))
+    return texto, (_botoes("momento", momento) if pergunta else None)
+
+
+async def _salvar(mp, usina: int, telefone: str, servico: str, momento: str | None) -> dict | None:
+    """Sobe as fotos guardadas. None = o meuPlano não o reconhece como zelador (antes de salvar qualquer uma)."""
     lista = fotos.recebidas(telefone)
-    servico, momento = _ler(" ".join(f["legenda"] for f in lista))
-    st = {"servico": servico, "momento": momento if servico != "veneno" else None, "em": monotonic()}
-    if _completo(st):
-        if (curta := await _salvar(db, user, telefone, st)) is not None:
-            return curta, None
-        return None
-    _ESTADO[telefone] = st
-    return _pergunta(st["servico"])
+    salvas = falhas = 0
+    for i, f in enumerate(lista, 1):
+        try:
+            conteudo, tipo = await whatsapp.baixar_midia(f["id"])
+            tipo = tipo or ("video/mp4" if f.get("video") else "image/jpeg")
+            await mp.foto_do_zelador(usina, f"zelador-{i}.{tipo.split('/')[-1].split(';')[0]}", conteudo, tipo,
+                                     f["legenda"], servico, momento)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (403, 404) and not salvas:
+                return None
+            log.warning("zelador: o meuPlano deu %s", e.response.status_code)
+            falhas += 1
+            continue
+        except (whatsapp.GatewayIndisponivel, httpx.HTTPError) as e:
+            log.warning("zelador: %s", type(e).__name__)
+            falhas += 1
+            continue
+        salvas += 1
+        fotos._tirar(telefone, f["id"])
+    como = _NOME[servico] + (f", {momento}" if momento else "")
+    if not salvas:
+        return {"salvas": 0, "frase": FALHOU, "fato": f"NENHUMA foto foi salva ({falhas} falharam): ele deve mandar de novo"}
+    frase = ("📷 Foto salva." if salvas == 1 else f"📷 {salvas} fotos salvas.") + (
+        f" {falhas} não salvou: mande de novo." if falhas else "")
+    fato = f"{salvas} foto(s) salva(s) como {como}" + (f"; {falhas} NÃO salvaram, ele deve mandar de novo" if falhas else "")
+    return {"salvas": salvas, "frase": frase, "fato": fato}
 
 
+# --------------------------------------------------------------------------- as respostas dele
 async def responder(db, user, telefone: str, evento: dict, texto: str | None) -> tuple[str, list[dict] | None] | None:
-    """O toque no botão (ou "roçada", "depois" digitado) com a pergunta em aberto. None = não é resposta dela."""
+    """O botão, a palavra exata ou o texto livre do zelador com a conversa da roçagem aberta. None = não é dela."""
     botao = str(evento.get("botao") or "")
-    st = _ESTADO.get(telefone)
-    if st is not None and (monotonic() - st["em"] >= fotos.VALIDADE_S or not fotos.recebidas(telefone)):
-        _ESTADO.pop(telefone, None)
-        st = None
-    if st is None:
-        return (VENCIDA, None) if botao.startswith(PREFIXO) else None
-    if botao.startswith(PREFIXO):
-        valor = botao[len(PREFIXO):]
-    else:
-        servico, momento = _ler(texto)
-        if len((texto or "").split()) > 4 or not (servico or momento):
-            return None                                   # outra conversa: a pergunta fica esperando
-        valor = momento if st["servico"] == "rocada" and momento else servico or momento
-    if valor in SERVICOS:
-        st["servico"] = valor
-    elif valor in MOMENTOS:
-        st["servico"], st["momento"] = "rocada", valor
-    else:
+    pend = _PERGUNTA.get(telefone)
+    if pend is not None and _agora() - pend["em"] >= PERGUNTA_VALE:
+        _PERGUNTA.pop(telefone, None)
+        pend = None
+    if not botao.startswith(PREFIXO) and evento.get("tipo") not in ("text", "audio", "voice"):
         return None
-    if not _completo(st):
-        return _pergunta(st["servico"])
-    _ESTADO.pop(telefone, None)
-    return (await _salvar(db, user, telefone, st)) or NAO_RECONHECIDO, None
+    if (u := _usina(db, user)) is None:
+        return (VENCIDA, None) if botao.startswith(PREFIXO) else None
+    usina, nome = u
+    t = _sem_acento(texto)
+    if botao.startswith(PREFIXO):
+        if pend is None:
+            return VENCIDA, None
+        valor = botao[len(PREFIXO):]
+        e = {"servico": valor if valor in SERVICOS else None, "momento": valor if valor in MOMENTOS else None}
+    elif _ACABEI.search(t) and len(t.split()) <= 8:
+        both = "venen" in t and re.search(r"\broc[ae]", t)
+        e = {"acabou": True, "acabou_servico": None if both else _ler(t)[0]}
+    else:
+        servico, momento = _ler(t)
+        recente = (d := _DITO.get(telefone)) is not None and _agora() - d["em"] < CONTEXTO_VALE
+        if pend is not None and len(t.split()) <= 4 and (servico or momento):
+            e = {"servico": servico, "momento": momento}
+        elif (pend is not None or recente) and 0 < len(t.split()) <= 20:
+            e = await _entender(db, user, texto or "", nome, pend)
+            if e.get("outro_assunto") or not (e.get("acabou") or e.get("servico") or e.get("momento")):
+                return None
+        else:
+            return None
+    if (mp := _mp(db, user)) is None:
+        return None
+    if e.get("acabou"):
+        return await _acabar(db, user, mp, usina, nome, telefone, e.get("acabou_servico")), None
+    ctx = await _contexto(mp, telefone, usina)
+    servico = e.get("servico") or (pend or {}).get("servico") or ctx["servico"] or ("rocada" if e.get("momento") else None)
+    momento = None if servico == "veneno" else e.get("momento") or (ctx["momento"] if servico == ctx["servico"] else None)
+    _DITO[telefone] = {"servico": servico, "momento": momento, "em": _agora()}
+    _CONFERIDO[telefone] = _agora()
+    _PERGUNTA.pop(telefone, None)
+    if not fotos.recebidas(telefone):                     # sem foto esperando: vale para as próximas
+        como = _NOME.get(servico or "", "") + (f", {momento}" if momento else "")
+        return await _falar(db, user, nome, [f"anotado: as próximas fotos vão como {como}"], None,
+                            f"Beleza, as próximas vão como {como}."), None
+    if servico is None:
+        _perguntar(telefone, "servico")
+        return await _falar(db, user, nome, ["as fotos ainda não foram salvas"], "é roçada ou veneno?",
+                            "📷 Roçada ou veneno?"), _botoes("servico")
+    if servico == "rocada" and momento is None:
+        _perguntar(telefone, "momento", servico)
+        return await _falar(db, user, nome, ["as fotos da roçada ainda não foram salvas"],
+                            "é de antes, durante ou depois da roçada?", "📷 Antes, durante ou depois?"), _botoes("momento")
+    feito = await _salvar(mp, usina, telefone, servico, momento)
+    if feito is None:
+        return NAO_RECONHECIDO, None
+    return await _falar(db, user, nome, [feito["fato"]], None, feito["frase"]), None
+
+
+async def _acabar(db, user, mp, usina: int, nome: str, telefone: str, servico: str | None) -> str:
+    _DITO.pop(telefone, None)
+    _CONFERIDO.pop(telefone, None)
+    _PERGUNTA.pop(telefone, None)
+    try:
+        fechadas = (await mp.finalizar_do_zelador(usina, servico)).get("fechadas") or []
+    except httpx.HTTPError as e:
+        log.warning("zelador: finalizar: %s", type(e).__name__)
+        return "⚠️ Não consegui finalizar agora. Mande «acabei» de novo daqui a pouco."
+    if not fechadas:
+        qual = f" de {_NOME[servico]}" if servico else ""
+        return await _falar(db, user, nome, [f"não há serviço{qual} aberto dele nesta usina; nada foi fechado"], None,
+                            f"Não há serviço{qual} aberto seu nesta usina. Quando começar, é só mandar as fotos.")
+    feitos = " e ".join(dict.fromkeys(_NOME.get(f.get("servico"), "roçada") for f in fechadas))
+    return await _falar(db, user, nome, [f"finalizado e registrado hoje: {feitos}"], None,
+                        f"✅ Finalizado: {feitos}. Obrigado!")
+
+
+# --------------------------------------------------------------------------- a IA: entender e falar
+_ENTENDER = {"type": "function", "function": {
+    "name": "entender_zelador",
+    "description": "O que o zelador quis dizer sobre o serviço dele na usina.",
+    "parameters": {"type": "object", "properties": {
+        "servico": {"type": ["string", "null"], "enum": ["rocada", "veneno", None],
+                    "description": "o serviço de que ele fala, se disse (roçar, roçagem, mato = rocada)"},
+        "momento": {"type": ["string", "null"], "enum": ["antes", "durante", "depois", None],
+                    "description": "antes de começar, durante (roçando, fazendo, começando) ou depois (já roçado)"},
+        "acabou": {"type": "boolean", "description": "ele disse que terminou o serviço na usina"},
+        "acabou_servico": {"type": ["string", "null"], "enum": ["rocada", "veneno", None],
+                           "description": "qual terminou; nulo = todos ou não disse"},
+        "outro_assunto": {"type": "boolean", "description": "a mensagem não é sobre roçada, veneno ou as fotos"}},
+        "required": ["outro_assunto"]}}}
+
+
+async def _entender(db, user, texto: str, usina: str, pend: dict | None) -> dict:
+    from app.services.assistente import _llm
+    aberta = {"servico": "se é roçada ou veneno", "momento": "se é antes, durante ou depois da roçada",
+              "mudou": "se as fotos ainda são do mesmo momento da roçada ou mudou"}.get((pend or {}).get("o_que"))
+    msgs = [{"role": "system", "content": (
+        f"Você lê a mensagem de {user.nome}, zelador da usina solar {usina}, que roça e passa veneno nela e manda fotos "
+        f"pelo WhatsApp. Agora: {_agora():%d/%m/%Y %H:%M} (Brasília). "
+        + (f"O bot perguntou {aberta}. " if aberta else "")
+        + "Chame entender_zelador. Na dúvida, outro_assunto=true.")},
+        {"role": "user", "content": texto}]
+    try:
+        m = await asyncio.wait_for(_llm(msgs, [_ENTENDER], obrigatoria=True), TETO_IA_S)
+        return json.loads(m["tool_calls"][0]["function"]["arguments"])
+    except Exception:                                     # noqa: BLE001 (sem a IA, segue o bot de sempre)
+        log.warning("zelador: entender falhou", exc_info=True)
+        return {"outro_assunto": True}
+
+
+def _jeito_dele(db, user) -> str:
+    from app.models.conversa_whatsapp import RegistroBot
+    linhas = db.execute(select(RegistroBot.em, RegistroBot.pergunta).where(
+        RegistroBot.gs_user_id == user.id, RegistroBot.pergunta.isnot(None), ~RegistroBot.pergunta.startswith("["))
+        .order_by(RegistroBot.id.desc()).limit(15)).all()
+    return "\n".join(f"{em.astimezone(BRT):%d/%m %H:%M}: {p[:200]}" for em, p in reversed(linhas)) or "(nenhuma ainda)"
+
+
+async def _falar(db, user, usina: str, fatos: list[str], pergunta: str | None, padrao: str) -> str:
+    """A resposta de gente, a partir dos FATOS; sem a IA (ou se ela demorar), a frase fixa."""
+    from app.services.assistente import _llm
+    msgs = [{"role": "system", "content": (
+        "Você é a equipe da Splendor O&M respondendo pelo WhatsApp a um zelador autônomo que roça e passa veneno "
+        "numa usina solar e manda fotos do serviço. Fale como uma pessoa da equipe: curto (1 ou 2 frases), simples, "
+        "no jeito de ele escrever (veja as mensagens dele e os horários em que costuma mandar), cordial, sem bajular, "
+        "sem textão, no máximo um emoji. NUNCA acrescente fato além dos FATOS abaixo nem prometa nada; se houver "
+        "PERGUNTA, faça só ela, no fim. Não use markdown.")},
+        {"role": "user", "content": (
+            f"Agora: {_DIAS[_agora().weekday()]}, {_agora():%d/%m/%Y %H:%M} (Brasília).\nZelador: {user.nome}, usina {usina}.\n"
+            f"Mensagens recentes dele (data e hora: texto):\n{_jeito_dele(db, user)}\n\n"
+            "FATOS:\n" + "\n".join(f"- {f}" for f in fatos) + (f"\n\nPERGUNTA: {pergunta}" if pergunta else ""))}]
+    try:
+        m = await asyncio.wait_for(_llm(msgs, []), TETO_IA_S)
+        texto = (m.get("content") or "").strip()
+        return texto if 0 < len(texto) <= 400 else padrao
+    except Exception:                                     # noqa: BLE001 (a foto já foi salva: vai a frase fixa)
+        log.warning("zelador: falar falhou", exc_info=True)
+        return padrao
 
 
 async def enviar(telefone: str, texto: str, botoes: list[dict] | None) -> bool:
@@ -118,79 +374,3 @@ async def enviar(telefone: str, texto: str, botoes: list[dict] | None) -> bool:
         r = await whatsapp.enviar_conteudo(telefone=telefone, tipo="text", guardar=texto,
                                            texto=f"{texto} ({', '.join(b['titulo'] for b in botoes)})")
         return bool((r or {}).get("ok"))
-
-
-async def _salvar(db, user, telefone: str, st: dict) -> str | None:
-    """A resposta curta, ou None quando o meuPlano não o reconhece como zelador (antes de salvar qualquer foto)."""
-    from app.services.vinculos import SemConexao, cliente_meuplano
-    usina = usina_do_zelador(db, user)
-    lista = fotos.recebidas(telefone)
-    if usina is None or not lista:
-        return None
-    try:
-        mp = cliente_meuplano(db, user.id, so_proprio=True)
-    except SemConexao:
-        return None
-    db.commit()                                           # solta a conexão enquanto o meuPlano responde
-    salvas = falhas = 0
-    for i, f in enumerate(lista, 1):
-        try:
-            conteudo, tipo = await whatsapp.baixar_midia(f["id"])
-            tipo = tipo or ("video/mp4" if f.get("video") else "image/jpeg")
-            await mp.foto_do_zelador(usina, f"zelador-{i}.{tipo.split('/')[-1].split(';')[0]}", conteudo, tipo,
-                                     f["legenda"], st["servico"], st["momento"])
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code in (403, 404) and not salvas:
-                return None
-            log.warning("zelador: o meuPlano deu %s", e.response.status_code)
-            falhas += 1
-            continue
-        except (whatsapp.GatewayIndisponivel, httpx.HTTPError) as e:
-            log.warning("zelador: %s", type(e).__name__)
-            falhas += 1
-            continue
-        salvas += 1
-        fotos._tirar(telefone, f["id"])
-    if not salvas:
-        return "⚠️ Não consegui salvar agora. Mande a foto de novo daqui a pouco."
-    feito = "📷 Foto salva." if salvas == 1 else f"📷 {salvas} fotos salvas."
-    return feito + (f" {falhas} não salvou: mande de novo." if falhas else "")
-
-
-#: "Acabei usina" (o Renan, 08/12/2026: "o bot entende se foi veneno ou roçagem ou ambos e finaliza a OS").
-_ACABEI = re.compile(r"\b(acabei|acabamos|acabou|terminei|terminamos|terminou|finalizei|finalizamos|conclui|"
-                     r"concluimos|encerrei|pronto|finalizado|terminado)\b")
-_NOME = {"rocada": "roçada", "veneno": "veneno"}
-
-
-async def acabou(db, user, telefone: str, texto: str | None) -> str | None:
-    """Fecha a(s) OS aberta(s) do zelador na usina dele. Sem dizer qual serviço (ou dizendo os dois), fecha as que
-    estiverem abertas. None = não é o "acabei" de um zelador (o caminho de sempre)."""
-    from app.services.vinculos import SemConexao, cliente_meuplano
-    t = _sem_acento(texto)
-    if not _ACABEI.search(t) or len(t.split()) > 8:
-        return None
-    usina = usina_do_zelador(db, user)
-    if usina is None:
-        return None
-    servico = None if "venen" in t and re.search(r"\broc[ae]", t) else _ler(t)[0]
-    try:
-        mp = cliente_meuplano(db, user.id, so_proprio=True)
-    except SemConexao:
-        return None
-    db.commit()
-    try:
-        fechadas = (await mp.finalizar_do_zelador(usina, servico)).get("fechadas") or []
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code in (403, 404):
-            return None
-        log.warning("zelador: finalizar deu %s", e.response.status_code)
-        return "⚠️ Não consegui finalizar agora. Mande «acabei» de novo daqui a pouco."
-    except httpx.HTTPError as e:
-        log.warning("zelador: finalizar: %s", type(e).__name__)
-        return "⚠️ Não consegui finalizar agora. Mande «acabei» de novo daqui a pouco."
-    if not fechadas:
-        qual = f" de {_NOME[servico]}" if servico else ""
-        return f"Não há serviço{qual} aberto seu nesta usina. Quando começar, é só mandar as fotos."
-    feitos = " e ".join(dict.fromkeys(_NOME.get(f.get("servico"), "roçada") for f in fechadas))
-    return f"✅ Finalizado: {feitos}. Obrigado!"

@@ -821,6 +821,10 @@ class MeuPlanoClient:
                                   "momento": momento or ""})
         return r.json()
 
+    async def zelador_eu(self) -> dict[str, Any]:
+        """`{zelador, usinas: [{id, nome, abertas: [{servico, os_id, aberta_em, ultima_foto_em, ultimo_momento}]}]}`."""
+        return (await self._req("GET", "/api/v1/meuacesso/rocagem/zelador/eu")).json()
+
     async def finalizar_do_zelador(self, usina_id: int, servico: str | None) -> dict[str, Any]:
         """O "acabei" do zelador: fecha a(s) OS dele abertas pelas fotos naquela usina (`servico` nulo = todas).
         Devolve `{fechadas: [{os_id, servico}]}`; quem não é zelador da usina, 403."""

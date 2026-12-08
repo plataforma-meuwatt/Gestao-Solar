@@ -2110,11 +2110,8 @@ async def _atender(evento: dict) -> None:
                        ferramentas=["classificar_paradas"], inicio=inicio, em=enviada,
                        erro=None if saiu else "A resposta da classificação de paradas não saiu pelo gateway.")
             return
-        fechou = await zelador.acabou(db, user, telefone, seguro) if evento.get("tipo") in ("text", "audio", "voice") \
-            else None
-        resp = (fechou, None) if fechou is not None else await zelador.responder(db, user, telefone, evento, seguro)
-        if resp is not None:
-            # a resposta do zelador a "Roçada ou veneno?" / "Antes, durante ou depois?" (08/12/2026)
+        if (resp := await zelador.responder(db, user, telefone, evento, seguro)) is not None:
+            # o zelador: o botão, "acabei", "agora é depois"… (`assistente_zelador`, 08/12/2026)
             fim.set()
             saiu = await zelador.enviar(telefone, *resp)
             _registrar(db, telefone, user, "respondeu" if saiu else "erro", pergunta=pergunta or "[botão]",

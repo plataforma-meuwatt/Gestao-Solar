@@ -67,7 +67,8 @@ def _memoria_do_bot_limpa():
                      # a trava por número presa ao laço de eventos do teste anterior estoura no seguinte
                      assistente._TRAVAS, assistente_catalogo._CACHE, assistente_series._APELIDOS,
                      assistente_series._GRANDEZAS, assistente_series._STRINGS, assistente_series._COMUNICACAO,
-                     assistente_series._GERACAO, assistente_zelador._ESTADO):
+                     assistente_series._GERACAO, assistente_zelador._PERGUNTA, assistente_zelador._DITO,
+                     assistente_zelador._CONFERIDO):
         guardado.clear()
     assistente_helper._VPN = None                     # a VPN conferida num teste não vale no seguinte
     yield

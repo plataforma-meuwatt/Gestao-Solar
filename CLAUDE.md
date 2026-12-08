@@ -548,6 +548,11 @@ bot do técnico é a concessão, não a carteira (`assistente_geracao.usinas_do_
 de roçagem aberta dele ou abre uma, e uma automação de lá a fecha com 7 dias e registra a roçada. 403/404 de lá = a
 foto segue o caminho de sempre. meuWatt: técnico de campo só da usina dele; helper nunca; meuGuarda: acesso sem a
 atuação (`bot_meuguarda` falso). Pedido ao meuPlano: `/root/DEVV/Gestao Solar/PEDIDO-ZELADORES-MEUPLANO.md`.
+Desde 08/12 ("o bot imite mais um humano … trate cada um conforme seu perfil"): o CÓDIGO decide o serviço (roçada |
+veneno), o momento (antes | durante | depois), salvar ou perguntar (botões) e quando conferir se mudou (45 min no
+mesmo momento); o contexto vem das OS abertas no meuPlano (`/rocagem/zelador/eu`) e do que ele disse por último. A IA só
+ENTENDE o texto livre (`entender_zelador`; outro assunto segue para o bot) e FALA a partir dos fatos, no jeito dele (as
+últimas mensagens dele no Log); sem ela, a frase fixa. "Acabei" fecha pelo `/rocagem/zelador/finalizar`.
 
 ### Automações e memória do bot (Plano Assistente GS, 26/11/2026)
 
