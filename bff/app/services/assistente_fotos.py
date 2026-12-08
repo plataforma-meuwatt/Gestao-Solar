@@ -16,6 +16,7 @@ aprovada só o gestor.
 
 import asyncio
 import logging
+import re
 from datetime import datetime
 from time import monotonic
 from typing import Any
@@ -156,6 +157,43 @@ async def minha_os_atual(ctx, a: dict) -> dict:
             "data": t.get("scheduled_date"), "situacao": t.get("status")}
 
 
+_GENERICAS = {"foto", "fotos", "video", "do", "da", "de", "no", "na", "o", "a", "rele", "reles", "protecao", "e"}
+
+
+def _palavras(texto: str) -> list[str]:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode()
+    return re.findall(r"[a-z]+|\d+", t)
+
+
+def alvo_dito(texto: str, alvos: list[dict]) -> dict | None:
+    """O alvo da tarefa coletiva que a pessoa disse ("relé geral", "relé 2", "UC3"), pelo NOME do equipamento, nunca
+    pelo `node_code`: o número do código não é o do relé (REL1.2 é o Geral; o meuPlano, 08/12/2026). Todo número dito
+    está no nome; sem número, uma palavra do nome. Só um que bata; nenhum ou dois = `None` (pergunte)."""
+    texto = re.sub(r"(?i)\b(tarefa|os|ordem)\W*\d+", " ", texto or "")     # o número da tarefa/OS não é o do relé
+    ditas = [w for w in _palavras(texto) if w not in _GENERICAS]
+    nums = {w for w in ditas if w.isdigit()}
+
+    def bate(a: dict) -> bool:
+        nome = set(_palavras(a.get("equipment_name") or "")) - _GENERICAS
+        return nums <= nome if nums else any(w in nome for w in ditas)
+
+    # o apelido que o meuPlano aprendeu ("relé 3" = UC3) vale antes do nome, por igualdade
+    pelo_apelido = [a for a in alvos if ditas and any(
+        [w for w in _palavras(x) if w not in _GENERICAS] == ditas for x in (a.get("apelidos") or []))]
+    achados = pelo_apelido or [a for a in alvos if ditas and bate(a)]
+    return achados[0] if len(achados) == 1 else None
+
+
+def apelido_novo(legenda: str, alvos: list[dict]) -> str | None:
+    """A legenda curta que NÃO casou ("relé 3"): depois que a pessoa diz qual é, vira apelido do equipamento no meuPlano
+    (o Renan: "tem que ter um lance de apelido que o sistema aprende"). Frase longa não vira apelido."""
+    t = re.sub(r"(?i)^\s*(foto|v[ií]deo)s?\s+d[oae]s?\s+", "", legenda or "").strip(" .,;")
+    if not t or len(t.split()) > 3 or alvo_dito(t, alvos) is not None:
+        return None
+    return t
+
+
 FERRAMENTA = {"type": "function", "function": {
     "name": "anexar_fotos",
     "description": ("Anexa as fotos e os vídeos que a pessoa mandou por aqui e ainda não foram anexados (a mensagem "
@@ -169,6 +207,9 @@ FERRAMENTA = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {
         "tarefa": {"type": "integer", "description": "número da tarefa"},
         "os": {"type": "integer", "description": "número da OS, quando a pessoa não disse a tarefa"},
+        "equipamento": {"type": "string", "description": ("na tarefa com vários equipamentos (seções), o que a pessoa "
+                                                          "disse de qual é a foto, como ela disse (\"relé geral\", "
+                                                          "\"relé 2\", \"UC3\"); cada foto com legenda vale a dela")},
         "anexos_da_os": {"type": "boolean", "description": ("true: nos Anexos da própria OS (não na ficha de uma "
                                                             "tarefa), quando a pessoa pediu na OS; precisa de `os`")}}}}}
 
@@ -216,11 +257,29 @@ async def anexar_fotos(ctx, a: dict) -> dict:
     nome_alvo = f"OS #{aid}" if na_os else f"tarefa #{aid}"
     if motivo := recusa(ctx.user, alvo.get("status"), na_os):
         return {"erro": f"A {nome_alvo} {motivo}. Nada foi anexado."}
+    # Tarefa coletiva (uma seção por equipamento): cada foto vai à seção do equipamento dela, pela legenda da foto
+    # ou pelo que a pessoa disse (`equipamento`); sem saber de alguma, pergunta (o Renan, 08/12/2026).
+    alvos = [] if na_os else [t for t in (alvo.get("targets") or []) if t.get("equipment_id")]
+    secao: dict[Any, dict] = {}
+    apelidos: dict[int, str] = {}
+    if len(alvos) > 1:
+        for f in fotos:
+            if (achado := alvo_dito(f["legenda"], alvos) or alvo_dito(a.get("equipamento") or "", alvos)) is None:
+                return {"erro": "A tarefa tem uma seção por equipamento: pergunte de qual é cada foto (pelo nome).",
+                        "equipamentos": [t.get("equipment_name") for t in alvos]}
+            secao[f["id"]] = achado
+            if apelido := apelido_novo(f["legenda"], alvos):
+                apelidos[achado["equipment_id"]] = apelido
     titulo = alvo.get("name")                             # a OS também chama o nome dela de `name`
     resumo = (f"Anexar {quantos(fotos)} nos Anexos da OS #{aid}" + (f" «{titulo}»" if titulo else "") if na_os
               else f"Anexar {quantos(fotos)} na ficha da tarefa #{aid} «{titulo or 'sem nome'}»")
     lugar = " · ".join(x for x in ("" if na_os else f"OS {alvo['os_id']}" if alvo.get("os_id") else "",
                                    alvo.get("plant_name") or "") if x)
+    if secao:
+        contagem: dict[str, int] = {}
+        for t in secao.values():
+            contagem[t["equipment_name"]] = contagem.get(t["equipment_name"], 0) + 1
+        lugar = " · ".join([lugar, *(f"{n}: {q} foto(s)" for n, q in contagem.items())]).lstrip(" ·")
     if escolhida:
         lugar = " · ".join(x for x in (lugar, "a sua OS mais recente; se for outra, diga o número") if x)
     so_fotos = not any(f.get("video") for f in fotos)
@@ -242,15 +301,20 @@ async def anexar_fotos(ctx, a: dict) -> dict:
         # A foto de campo vai à FICHA (Fotos e anexos), onde a equipe a procura: nos Anexos da tarefa, que é outra
         # janela, ela parecia perdida (04/11/2026). Tarefa sem ficha (coletiva, sem equipamento) ou com a ficha
         # travada (emitida ao cliente) recebe nos Anexos, e o fim diz onde ficou.
-        ficha = None
-        if not na_os:
+        async def _ficha(equipment_id=None):
             try:
-                ficha = await mp.abrir_ficha(aid, user.nome)
+                f_ = await mp.abrir_ficha(aid, user.nome, equipment_id, apelidos.get(equipment_id))
             except httpx.HTTPError:
-                ficha = None
-            if ficha is not None and ficha.get("session_status") not in FICHA_RECEBE:
-                ficha = None
-        onde = (f"nos Anexos da OS #{aid}" if na_os else f"na ficha da tarefa #{aid} (Fotos e anexos)"
+                return None
+            return f_ if f_.get("session_status") in FICHA_RECEBE else None
+
+        ficha = None if na_os or secao else await _ficha()
+        fichas = {t["equipment_id"]: await _ficha(t["equipment_id"])
+                  for t in {t["equipment_id"]: t for t in secao.values()}.values()}
+        onde = (f"nos Anexos da OS #{aid}" if na_os
+                else (f"na seção de cada equipamento da tarefa #{aid}" if all(fichas.values()) else
+                      f"na tarefa #{aid}: na seção do equipamento quando ela abriu, senão nos Anexos da tarefa")
+                if secao else f"na ficha da tarefa #{aid} (Fotos e anexos)"
                 if ficha is not None else f"nos Anexos da tarefa #{aid}, não na ficha")
         feitas, falhas = [], []
         for i, f in enumerate(fotos, 1):
@@ -262,6 +326,9 @@ async def anexar_fotos(ctx, a: dict) -> dict:
                 descricao = f["legenda"] or ("Vídeo enviado pelo WhatsApp" if f.get("video") else "Foto enviada pelo WhatsApp")
                 if na_os:
                     await mp.anexar_na_os(aid, nome, conteudo, tipo, descricao)
+                elif f["id"] in secao and fichas.get(secao[f["id"]]["equipment_id"]) is not None:
+                    await mp.anexar_na_ficha(fichas[secao[f["id"]]["equipment_id"]], nome, conteudo, tipo, descricao,
+                                             user.nome)
                 elif ficha is not None:
                     await mp.anexar_na_ficha(ficha, nome, conteudo, tipo, descricao, user.nome)
                 else:

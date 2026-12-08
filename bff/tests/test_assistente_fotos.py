@@ -74,7 +74,7 @@ class _MeuPlano:
         self.destinos.append("anexos da tarefa")
         return {"id": len(self.anexos)}
 
-    async def abrir_ficha(self, tid, autor):
+    async def abrir_ficha(self, tid, autor, equipment_id=None, apelido=None):
         if tid not in self.fichas:
             raise _erro(400, "Tarefa sem equipamento — sem formulário de ensaio.")
         return self.fichas[tid]
@@ -518,3 +518,51 @@ async def test_sem_dizer_onde_o_sistema_propoe_a_os_mais_recente_do_tecnico_em_c
     assert h.PENDENTES[p.id].resumo == "Anexar 1 foto(s) na ficha da tarefa #9400 «Reaperto»"
     assert h.PENDENTES[p.id].detalhes == ["OS 1990 · UFV Tietê · a sua OS mais recente; se for outra, diga o número"]
     assert (await fotos.minha_os_atual(ctx, {}))["os"] == 1990
+
+
+async def test_na_tarefa_coletiva_cada_foto_vai_a_secao_do_rele_dela_pelo_nome(db, cenario):
+    """O Renan (08/12/2026): "foto do relé geral", "foto do relé 2" na seção certa. Pelo NOME do equipamento: o código
+    REL1.2 é o Geral, e "relé 2" é o UC2 (o meuPlano)."""
+    p = _pessoa(db)
+    alvos = [{"equipment_id": 1058, "equipment_name": "Relé de proteção Geral", "node_code": "REL1.2"},
+             {"equipment_id": 1057, "equipment_name": "Relé de proteção UC1", "node_code": "REL1.5"},
+             {"equipment_id": 1055, "equipment_name": "Relé de proteção UC2", "node_code": "REL1.7"}]
+    cenario.mp.tarefas[11456] = {"id": 11456, "name": "Supressores – relés de proteção", "status": "PROGRAMADA",
+                                 "os_id": 2090, "plant_name": "UFV Pirapozinho", "targets": alvos}
+    abertas = []
+
+    async def _abrir(tid, autor, equipment_id=None, apelido=None):
+        abertas.append(equipment_id)
+        if equipment_id is None:
+            raise _erro(400, "Tarefa coletiva: informe o equipamento (alvo) a responder.")
+        return {"test_asset_id": equipment_id, "session_id": equipment_id * 10, "session_status": "IN_PROGRESS"}
+
+    async def _na_ficha(ficha, nome, conteudo, tipo, descricao, autor):
+        cenario.mp.anexos.append((ficha["test_asset_id"], conteudo))
+    cenario.mp.abrir_ficha, cenario.mp.anexar_na_ficha = _abrir, _na_ficha
+    await asyncio.gather(*(assistente.atender(_foto(p, i, leg)) for i, leg in
+                           ((1, "tarefa 11456 relé geral"), (2, "relé 2"))))
+    assert h.PENDENTES[p.id].detalhes == [
+        "OS 2090 · UFV Pirapozinho · Relé de proteção Geral: 1 foto(s) · Relé de proteção UC2: 1 foto(s)"]
+    await _sim(db, p, 3)
+    assert sorted(cenario.mp.anexos) == [(1055, b"JPG2"), (1058, b"JPG1")]
+    assert cenario.bot.enviados[-1] == "✅ 2 foto(s) anexada(s) na seção de cada equipamento da tarefa #11456."
+
+
+async def test_na_tarefa_coletiva_sem_saber_o_rele_pergunta(db, cenario):
+    p = _pessoa(db)
+    cenario.mp.tarefas[11456] = {"id": 11456, "name": "Supressores", "status": "PROGRAMADA", "os_id": 2090,
+                                 "targets": [{"equipment_id": 1, "equipment_name": "Relé de proteção UC1"},
+                                             {"equipment_id": 2, "equipment_name": "Relé de proteção UC2"}]}
+    await assistente.atender(_foto(p, 1, "tarefa 11456"))
+    assert p.id not in h.PENDENTES and "seção por equipamento" in cenario.bot.enviados[-1]
+
+
+def test_o_apelido_aprendido_casa_e_a_legenda_que_nao_casou_vira_apelido():
+    alvos = [{"equipment_id": 1055, "equipment_name": "Relé de proteção UC2", "apelidos": ["relé 3"]},
+             {"equipment_id": 1056, "equipment_name": "Relé de proteção UC3"}]
+    assert fotos.alvo_dito("foto do relé 3", alvos)["equipment_id"] == 1055      # o apelido vence o número do nome
+    assert fotos.alvo_dito("UC3", alvos)["equipment_id"] == 1056
+    assert fotos.apelido_novo("foto do relé do trafo", alvos) == "relé do trafo"
+    assert fotos.apelido_novo("UC3", alvos) is None                           # já casa: não é apelido novo
+    assert fotos.apelido_novo("foto tirada depois de apertar tudo", alvos) is None

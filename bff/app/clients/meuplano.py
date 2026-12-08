@@ -839,11 +839,14 @@ class MeuPlanoClient:
                             json={"usina_id": int(usina_id), "servico": servico})
         return r.json()
 
-    async def abrir_ficha(self, task_id: int, autor: str) -> dict[str, Any]:
+    async def abrir_ficha(self, task_id: int, autor: str, equipment_id: int | None = None,
+                          apelido: str | None = None) -> dict[str, Any]:
         """A ficha (sessão de execução) da tarefa, como o app de campo a abre: `review` não muda a situação de nada.
-        Devolve `test_asset_id`, `session_id` e `session_status`; tarefa coletiva ou sem equipamento dá 400."""
-        r = await self._req("POST", f"/api/v1/meuacesso/tasks/{task_id}/open-session",
-                            json={"changed_by": autor, "review": True})
+        Devolve `test_asset_id`, `session_id` e `session_status`. Na tarefa coletiva, `equipment_id` (um dos alvos)
+        devolve a ficha FILHA daquele alvo (a seção); sem ele, 400. Tarefa sem equipamento dá 400."""
+        corpo = ({"changed_by": autor, "review": True} | ({"equipment_id": equipment_id} if equipment_id else {})
+                 | ({"apelido": apelido} if apelido else {}))       # o nome que a pessoa usou vira apelido lá
+        r = await self._req("POST", f"/api/v1/meuacesso/tasks/{task_id}/open-session", json=corpo)
         return r.json()
 
     async def anexar_na_ficha(self, ficha: dict, nome: str, conteudo: bytes, tipo: str | None,
