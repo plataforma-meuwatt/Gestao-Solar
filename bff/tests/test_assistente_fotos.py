@@ -318,20 +318,53 @@ def _zelador(db, mp_usina_id=39):
     return p
 
 
-async def test_o_zelador_manda_foto_e_o_bot_so_diz_foto_salva(db, cenario):
-    p = _zelador(db)
+def _botao(p, n, ident, titulo):
+    return {"id": n, "telefone": p.telefone, "wa_id": "1", "tipo": "interactive", "texto": titulo, "botao": ident}
+
+
+@pytest.fixture
+def zelador_mp(cenario):
     chamadas = []
 
-    async def _foto_do_zelador(usina, nome, conteudo, tipo, legenda):
-        chamadas.append((usina, conteudo, legenda))
+    async def _foto_do_zelador(usina, nome, conteudo, tipo, legenda, servico, momento):
+        chamadas.append((usina, conteudo, legenda, servico, momento))
         return {"os_id": 1900, "tarefa_id": 9400, "criada": len(chamadas) == 1, "fotos": 1, "usina": "Pirapozinho"}
 
     cenario.mp.foto_do_zelador = _foto_do_zelador
-    await asyncio.gather(*(assistente.atender(_foto(p, i, "antes" if i == 1 else "")) for i in (1, 2, 3)))
-    assert cenario.bot.llm == []                                          # sem IA, sem pergunta, sem Sim
-    assert cenario.bot.enviados[-1] == "📷 3 fotos salvas."
-    assert chamadas == [(39, b"JPG1", "antes"), (39, b"JPG2", ""), (39, b"JPG3", "")]
+    return chamadas
+
+
+async def test_o_zelador_responde_dois_botoes_e_a_foto_e_salva(db, cenario, zelador_mp, monkeypatch):
+    p = _zelador(db)
+    botoes = []
+    real = assistente.whatsapp.enviar_conteudo
+
+    async def _conteudo(**k):
+        botoes.append([b["titulo"] for b in k.get("botoes") or []])
+        return await real(**k)
+
+    monkeypatch.setattr(assistente.whatsapp, "enviar_conteudo", _conteudo)
+    await asyncio.gather(*(assistente.atender(_foto(p, i)) for i in (1, 2, 3)))
+    assert cenario.bot.llm == [] and zelador_mp == []                     # sem IA; nada salvo antes de responder
+    assert botoes[-1] == ["Roçada", "Veneno"]
+    await assistente.atender(_botao(p, 4, "zl:rocada", "Roçada"))
+    assert botoes[-1] == ["Antes", "Durante", "Depois"]
+    await assistente.atender(_botao(p, 5, "zl:depois", "Depois"))
+    assert botoes[-1] == [] and cenario.bot.enviados[-1] == "📷 3 fotos salvas."
+    assert zelador_mp == [(39, b"JPG1", "", "rocada", "depois"), (39, b"JPG2", "", "rocada", "depois"),
+                          (39, b"JPG3", "", "rocada", "depois")]
     assert p.id not in h.PENDENTES and fotos.recebidas(p.telefone) == []
+    await assistente.atender(_botao(p, 6, "zl:antes", "Antes"))           # botão velho: não salva de novo
+    assert len(zelador_mp) == 3 and "já foram salvas" in cenario.bot.enviados[-1]
+
+
+async def test_veneno_nao_pergunta_o_momento_e_a_legenda_pula_as_perguntas(db, cenario, zelador_mp):
+    p = _zelador(db)
+    await assistente.atender(_foto(p, 1))
+    await assistente.atender({"id": 2, "telefone": p.telefone, "wa_id": "1", "tipo": "text", "texto": "veneno"})
+    assert zelador_mp[-1][3:] == ("veneno", None) and cenario.bot.enviados[-1] == "📷 Foto salva."
+    await assistente.atender(_foto(p, 3, "antes da roçada"))
+    assert zelador_mp[-1][2:] == ("antes da roçada", "rocada", "antes") and cenario.bot.llm == []
 
 
 async def test_quem_o_meuplano_nao_reconhece_como_zelador_segue_o_caminho_de_sempre(db, cenario):
@@ -341,6 +374,25 @@ async def test_quem_o_meuplano_nao_reconhece_como_zelador_segue_o_caminho_de_sem
         raise _erro(403, "Você não é zelador desta usina.")
 
     cenario.mp.foto_do_zelador = _recusa
-    await assistente.atender(_foto(p, 1, "tarefa 9331"))
-    assert cenario.bot.llm == ["[📷 1 foto(s) recebida(s), ainda não anexada(s)] tarefa 9331"]
+    await assistente.atender(_foto(p, 1, "roçada depois tarefa 9331"))
+    assert cenario.bot.llm == ["[📷 1 foto(s) recebida(s), ainda não anexada(s)] roçada depois tarefa 9331"]
     assert h.PENDENTES[p.id].resumo.startswith("Anexar 1 foto(s)")
+
+
+async def test_acabei_fecha_o_que_estiver_aberto_e_o_servico_dito(db, cenario):
+    p = _zelador(db)
+    pedidos = []
+
+    async def _finalizar(usina, servico):
+        pedidos.append((usina, servico))
+        return {"fechadas": [{"os_id": 1900, "servico": "rocada"}, {"os_id": 1901, "servico": "veneno"}]
+                if servico is None else [{"os_id": 1900, "servico": servico}]}
+
+    cenario.mp.finalizar_do_zelador = _finalizar
+    texto = lambda n, t: {"id": n, "telefone": p.telefone, "wa_id": "1", "tipo": "text", "texto": t}  # noqa: E731
+    await assistente.atender(texto(1, "Acabei usina"))
+    assert pedidos[-1] == (39, None) and cenario.bot.enviados[-1] == "✅ Finalizado: roçada e veneno. Obrigado!"
+    await assistente.atender(texto(2, "terminei a roçada"))
+    assert pedidos[-1] == (39, "rocada") and cenario.bot.enviados[-1] == "✅ Finalizado: roçada. Obrigado!"
+    await assistente.atender(texto(3, "acabei o veneno e a roçagem"))
+    assert pedidos[-1] == (39, None) and cenario.bot.llm == []

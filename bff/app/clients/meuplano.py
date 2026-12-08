@@ -811,12 +811,21 @@ class MeuPlanoClient:
         return r.json()
 
     async def foto_do_zelador(self, usina_id: int, nome: str, conteudo: bytes, tipo: str | None,
-                              legenda: str) -> dict[str, Any]:
-        """A foto da roçagem do zelador autônomo: lá acha a OS de roçagem aberta dele na usina, ou abre uma, e anexa
-        (`{os_id, tarefa_id, criada, fotos, usina}`; quem não é zelador da usina, 403). Pedido aos zeladores, 07/12/2026."""
+                              legenda: str, servico: str, momento: str | None) -> dict[str, Any]:
+        """A foto do zelador autônomo: lá acha a OS aberta dele na usina daquele serviço (`rocada` | `veneno`), ou abre
+        uma, e anexa com o momento (antes | durante | depois, só na roçada). Devolve `{os_id, tarefa_id, criada, fotos,
+        usina}`; quem não é zelador da usina, 403. Pedido aos zeladores, 07–08/12/2026."""
         r = await self._req("POST", "/api/v1/meuacesso/rocagem/zelador/fotos", timeout=120,
                             files={"arquivos": (nome, conteudo, tipo or "application/octet-stream")},
-                            data={"usina_id": str(usina_id), "legenda": legenda})
+                            data={"usina_id": str(usina_id), "legenda": legenda, "servico": servico,
+                                  "momento": momento or ""})
+        return r.json()
+
+    async def finalizar_do_zelador(self, usina_id: int, servico: str | None) -> dict[str, Any]:
+        """O "acabei" do zelador: fecha a(s) OS dele abertas pelas fotos naquela usina (`servico` nulo = todas).
+        Devolve `{fechadas: [{os_id, servico}]}`; quem não é zelador da usina, 403."""
+        r = await self._req("POST", "/api/v1/meuacesso/rocagem/zelador/finalizar", timeout=60,
+                            json={"usina_id": int(usina_id), "servico": servico})
         return r.json()
 
     async def abrir_ficha(self, task_id: int, autor: str) -> dict[str, Any]:

@@ -2110,6 +2110,16 @@ async def _atender(evento: dict) -> None:
                        ferramentas=["classificar_paradas"], inicio=inicio, em=enviada,
                        erro=None if saiu else "A resposta da classificação de paradas não saiu pelo gateway.")
             return
+        fechou = await zelador.acabou(db, user, telefone, seguro) if evento.get("tipo") in ("text", "audio", "voice") \
+            else None
+        resp = (fechou, None) if fechou is not None else await zelador.responder(db, user, telefone, evento, seguro)
+        if resp is not None:
+            # a resposta do zelador a "Roçada ou veneno?" / "Antes, durante ou depois?" (08/12/2026)
+            fim.set()
+            saiu = await zelador.enviar(telefone, *resp)
+            _registrar(db, telefone, user, "respondeu" if saiu else "erro", pergunta=pergunta or "[botão]",
+                       resposta=resp[0], ferramentas=["foto_do_zelador"], inicio=inicio, em=enviada)
+            return
         aviso_do_botao = (helper.resposta_ao_botao(user.id, evento.get("botao"))       # o formulário não é botão
                           if evento.get("tipo") == "interactive" and not formulario.e_resposta(evento) else None)
         if aviso_do_botao is not None:
@@ -2170,11 +2180,11 @@ async def _atender(evento: dict) -> None:
                 _registrar(db, telefone, user, "respondeu", pergunta="[📷 foto]", resposta="[junto com as fotos seguintes]",
                            inicio=inicio, em=enviada)
                 return
-            if (curta := await zelador.salvar(db, user, telefone)) is not None:
+            if (resp := await zelador.ao_receber(db, user, telefone)) is not None:
                 fim.set()
-                saiu = await _texto(telefone, curta + nota)
+                saiu = await zelador.enviar(telefone, *resp)
                 _registrar(db, telefone, user, "respondeu" if saiu else "erro", pergunta="[📷 foto do zelador]",
-                           resposta=curta, ferramentas=["foto_do_zelador"], inicio=inicio, em=enviada)
+                           resposta=resp[0], ferramentas=["foto_do_zelador"], inicio=inicio, em=enviada)
                 return
         if not texto and fotos.e_foto(evento):
             if not await fotos.e_a_ultima(telefone, evento.get("id")):
