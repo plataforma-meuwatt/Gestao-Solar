@@ -4510,3 +4510,18 @@ async def test_o_word_da_proposta_vai_como_arquivo_docx(monkeypatch):
     ctx = SimpleNamespace(telefone="+5517997377626", enviados=[])
     assert await assistente._pdfs_dos_links(ctx, f"Word: {url}") == "Word: (o Word vai aqui no chat)"
     assert mandados[0]["filename"] == "Proposta OM-26-01.docx" and mandados[0]["mime"] == docx
+
+
+def test_desfecho_do_trabalho_do_tracker_so_confirma_pela_leitura():
+    """Ibitinga, 08/12/2026: o bot disse "✅ Executado" à roçagem e o helper desistiu 6 min depois sem mandar nada."""
+    from app.services.assistente_helper import _desfecho_job
+    motivo = "o barramento não abriu a janela em 6 min (a rodada do outro mestre não terminou no controlador 8)"
+    t = _desfecho_job("ROÇAGEM na usina ibitinga.", {"fase": "fim", "itens": [
+        {"tag": f"trk-c{n}", "resultado": "erro", "motivo": motivo} for n in range(1, 9)]})
+    assert t.startswith("❌ Não executado: ROÇAGEM na usina ibitinga.") and "Executado:" not in t
+    assert t.count("\n") == 1 and "trk-c1, trk-c2" in t and "trk-c8" in t and motivo in t
+    t = _desfecho_job("Roçagem", {"fase": "fim", "itens": [
+        {"tag": "trk-c7", "resultado": "ok", "conferido": True, "recado": "chegou ao ângulo"},
+        {"tag": "trk-c8", "resultado": "ok", "conferido": None, "recado": "não confirmou em 3 min — confira no local"}]})
+    assert t.startswith("⚠️ Roçagem: nem tudo confirmou.") and "✅ trk-c7: chegou ao ângulo" in t and "⚠️ trk-c8" in t
+    assert _desfecho_job("X", {"fase": "fim", "itens": [{"tag": "a", "resultado": "ok", "conferido": True}]}).startswith("✅ X:")

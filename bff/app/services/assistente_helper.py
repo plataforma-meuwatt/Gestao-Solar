@@ -19,6 +19,7 @@ Sim / Não), não com a senha: senha é para equipamento (dono, 24/10/2026).
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import secrets
 import unicodedata
@@ -29,6 +30,7 @@ from datetime import UTC, datetime, timedelta
 from time import monotonic
 from typing import Any
 
+from app.clients import whatsapp
 from app.clients.helper_bot import HelperBot
 from app.core.config import get_settings
 from app.core.datas import BRT, hora_brt
@@ -1369,7 +1371,18 @@ async def usina_helper(ctx: ger.Contexto, a: dict) -> dict:
             except SemConexao as e:
                 return f"❌ Não executado: {e}"
             db.commit()                                   # o lote pode levar até ~150 s
-            return _desfecho(resumo, await cliente.confirmar(proposta, "pin", f"whatsapp {telefone}"))
+            r = await cliente.confirmar(proposta, "pin", f"whatsapp {telefone}")
+            job = r["resposta"].get("job") if r.get("ok") and isinstance(r.get("resposta"), dict) else None
+            if not (job and rota.startswith("/api/trackers/")):
+                return _desfecho(resumo, r)
+            st = await _le_job(cliente, job, telefone, monotonic() + JOB_ESPERA_S)
+            if st and st.get("fase") == "fim":
+                return _desfecho_job(resumo, st)
+            t = asyncio.create_task(_avisa_job(cliente, job, telefone, resumo))
+            _AVISOS_JOB.add(t)
+            t.add_done_callback(_AVISOS_JOB.discard)
+            return (f"⏳ {resumo.rstrip('. ')}: o helper aceitou, mas ainda não confirmou nos trackers (ele espera "
+                    "o intervalo do barramento, até 6 min, e confere pela leitura). Eu mando o resultado aqui.")
 
         return propor(ctx, resumo, int(d.get("expira_em_s") or 120), executar, avisos=[aceite] if aceite else ())
     resposta = d.get("resposta")
@@ -1437,6 +1450,62 @@ async def diagrama_unifilar(ctx: ger.Contexto, a: dict) -> dict:
 
 _ESTADO = {"ok": "✅ confirmado", "ja": "já estava", "falhou": "❌ falhou", "incerto": "⚠️ incerto",
            "nao_enviado": "não enviado"}
+
+log = logging.getLogger(__name__)
+
+#: Comando de tracker é um TRABALHO no helper: a confirmação só diz que ele foi ACEITO. O helper espera o intervalo
+#: do barramento (até 6 min), manda e confere pela leitura. Em 08/12/2026 o bot disse "✅ Executado" à roçagem de
+#: Ibitinga e o helper desistiu 6 min depois sem mandar nada (o controlador 8 fora do barramento): o desfecho vem do
+#: trabalho (`/api/trackers/job`), nunca da confirmação.
+JOB_ESPERA_S = 60
+JOB_SEGUE_S = 20 * 60
+_AVISOS_JOB: set[asyncio.Task] = set()
+
+
+async def _le_job(cliente: HelperBot, job: str, telefone: str, ate: float) -> dict | None:
+    """O trabalho até a fase `fim` ou o prazo (`monotonic`); None = o helper não respondeu nenhuma vez."""
+    st = None
+    while True:
+        try:
+            d = await cliente.chamar("/api/trackers/job", {"job": job}, origem=f"whatsapp {telefone}")
+            if d.get("ok") and isinstance(d.get("resposta"), dict):
+                st = d["resposta"]
+        except Exception:                                 # noqa: BLE001 (a próxima volta tenta de novo)
+            log.warning("trabalho %s do tracker: leitura falhou", job, exc_info=True)
+        if (st and st.get("fase") == "fim") or monotonic() >= ate:
+            return st
+        await asyncio.sleep(10)
+
+
+async def _avisa_job(cliente: HelperBot, job: str, telefone: str, resumo: str) -> None:
+    """Segue o trabalho depois da resposta e manda o desfecho. ponytail: vive na memória da API; um deploy no
+    meio perde o aviso (a pessoa fica com o ⏳). Fila no banco se isso acontecer."""
+    st = await _le_job(cliente, job, telefone, monotonic() + JOB_SEGUE_S)
+    texto = (_desfecho_job(resumo, st) if st and st.get("fase") == "fim" else
+             f"⚠️ {resumo.rstrip('. ')}: o helper não terminou em {JOB_SEGUE_S // 60} min. Peça o estado dos "
+             "trackers antes de repetir.")
+    try:
+        await whatsapp.enviar_conteudo(telefone=telefone, tipo="text", texto=texto, guardar=texto)
+    except Exception:                                     # noqa: BLE001
+        log.warning("trabalho %s do tracker: o aviso não saiu", job, exc_info=True)
+
+
+def _desfecho_job(resumo: str, st: dict) -> str:
+    """Cada controlador/fileira com o que o helper FEZ e conferiu pela leitura (iguais numa linha só)."""
+    grupos: OrderedDict[tuple[str, str], list[str]] = OrderedDict()
+    for i in st.get("itens") or []:
+        if i.get("resultado") == "erro":
+            chave = ("❌", f"não enviado: {i.get('motivo') or 'sem motivo'}")
+        elif i.get("conferido") is True:
+            chave = ("✅", i.get("recado") or "confirmado pela leitura")
+        else:
+            chave = ("⚠️", i.get("recado") or i.get("motivo") or "sem confirmação pela leitura")
+        grupos.setdefault(chave, []).append(str(i.get("tag")))
+    marcas = {m for m, _ in grupos}
+    nome = resumo.rstrip(". ")
+    topo = (f"✅ {nome}: confirmado pela leitura." if marcas == {"✅"} else
+            f"❌ Não executado: {nome}." if marcas == {"❌"} else f"⚠️ {nome}: nem tudo confirmou.")
+    return "\n".join([topo, *(f"{m} {', '.join(tags)}: {txt}" for (m, txt), tags in grupos.items())])
 
 
 def _desfecho(resumo: str, r: dict) -> str:
