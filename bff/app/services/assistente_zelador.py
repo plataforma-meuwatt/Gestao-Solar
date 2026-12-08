@@ -60,6 +60,10 @@ _CONFERIDO: dict[str, datetime] = {}
 VENCIDA = "Essas fotos já foram salvas ou passaram de 30 minutos. Se faltou alguma, mande de novo."
 NAO_RECONHECIDO = "⚠️ O meuPlano não reconheceu você como zelador desta usina. Nada foi salvo: fale com a Splendor."
 FALHOU = "⚠️ Não consegui salvar agora. Mande a foto de novo daqui a pouco."
+#: A pergunta "você ainda está na usina?" do meuGuarda (a central de automação de lá, 08/12/2026): telefone → (execução, quando).
+_MG_PERGUNTA: dict[str, tuple[int, datetime]] = {}
+_SIM = re.compile(r"^(sim|s|to|tô|estou|sim estou|to aqui|tô aqui|estou aqui|ainda estou|ainda to|ainda tô)\b")
+_NAO = re.compile(r"^(nao|não|n|ja sai|já saí|ja saí|sai|saí|nao estou|não estou)\b")
 _ACABEI = re.compile(r"\b(acabei|acabamos|terminei|terminamos|finalizei|finalizamos|conclui|concluimos|encerrei)\b")
 
 
@@ -147,6 +151,41 @@ def _perguntar(telefone: str, o_que: str, servico: str | None = None) -> None:
     _PERGUNTA[telefone] = {"o_que": o_que, "servico": servico, "em": _agora()}
 
 
+# --------------------------------------------------------------------------- o meuGuarda (alarmes da usina)
+async def _entrada_mg(db, user, acao: str, motivo: str | None = None, resposta: str | None = None) -> str | None:
+    """A regra "Entrada na usina" do meuGuarda, com a sessão do próprio zelador: a foto da roçagem desliga os alarmes da
+    usina ("entrou"), o «acabei» ativa ("saiu"). Devolve o texto de lá só quando há o que dizer (a entrada começou agora, ou
+    terminou); falha não atrapalha a foto (vai ao log)."""
+    from app.services import assistente_meuguarda as mgs
+    if not mgs.disponivel(user):
+        return None
+    db.commit()                                           # solta a conexão enquanto o meuGuarda responde
+    try:
+        r = await mgs.cliente(user).entrada(acao, motivo, resposta)
+    except httpx.HTTPStatusError as e:
+        log.info("zelador: meuGuarda %s deu %s", acao, e.response.status_code)
+        return None
+    except httpx.HTTPError as e:                          # fora do ar: os alarmes ficam como estão (ligados), a foto segue
+        log.warning("zelador: meuGuarda %s: %s", acao, type(e).__name__)
+        return None
+    if acao == "entrou" and not r.get("nova"):
+        return None
+    if acao == "saiu" and str(r.get("texto", "")).startswith("Não há entrada"):
+        return None
+    return r.get("texto")
+
+
+async def pergunta_mg(user, execucao_id: int, texto: str) -> bool:
+    """O meuGuarda pede: as câmeras não viram ninguém; pergunta se ele ainda está na usina (Sim/Não)."""
+    if not user.telefone:
+        return False
+    ok = await enviar(user.telefone, texto, [{"id": f"{PREFIXO}mg:sim:{execucao_id}", "titulo": "Sim, estou"},
+                                             {"id": f"{PREFIXO}mg:nao:{execucao_id}", "titulo": "Não, já saí"}])
+    if ok:
+        _MG_PERGUNTA[user.telefone] = (execucao_id, _agora())
+    return ok
+
+
 # --------------------------------------------------------------------------- as fotos
 async def ao_receber(db, user, telefone: str) -> tuple[str, list[dict] | None] | None:
     """Na última foto do álbum: salva com o contexto de agora (e às vezes confere se mudou) ou pergunta o que falta.
@@ -185,6 +224,8 @@ async def ao_receber(db, user, telefone: str) -> tuple[str, list[dict] | None] |
         pergunta = f"as fotos continuam sendo de {momento} da roçada ou já mudou?"
         padrao = f"Ainda é {momento} ou já mudou?"
     texto = await _falar(db, user, nome, fatos, pergunta, feito["frase"] + (f" {padrao}" if padrao else ""))
+    if feito["salvas"] and (mg := await _entrada_mg(db, user, "entrou", f"{_NOME[servico]}{f', {momento}' if momento else ''} (fotos pelo WhatsApp)")):
+        texto = f"{texto}\n{mg}"
     return texto, (_botoes("momento", momento) if pergunta else None)
 
 
@@ -227,6 +268,10 @@ async def responder(db, user, telefone: str, evento: dict, texto: str | None) ->
     if pend is not None and _agora() - pend["em"] >= PERGUNTA_VALE:
         _PERGUNTA.pop(telefone, None)
         pend = None
+    if botao.startswith(PREFIXO + "mg:") or (telefone in _MG_PERGUNTA and not botao and evento.get("tipo") == "text"):
+        r = await _responde_mg(db, user, telefone, botao, texto)
+        if r is not None:
+            return r, None
     if not botao.startswith(PREFIXO) and evento.get("tipo") not in ("text", "audio", "voice"):
         return None
     if (u := _usina(db, user)) is None:
@@ -277,7 +322,27 @@ async def responder(db, user, telefone: str, evento: dict, texto: str | None) ->
     feito = await _salvar(mp, usina, telefone, servico, momento)
     if feito is None:
         return NAO_RECONHECIDO, None
-    return await _falar(db, user, nome, [feito["fato"]], None, feito["frase"]), None
+    texto = await _falar(db, user, nome, [feito["fato"]], None, feito["frase"])
+    if feito["salvas"] and (mg := await _entrada_mg(db, user, "entrou", f"{_NOME[servico]}{f', {momento}' if momento else ''} (fotos pelo WhatsApp)")):
+        texto = f"{texto}\n{mg}"
+    return texto, None
+
+
+async def _responde_mg(db, user, telefone: str, botao: str, texto: str | None) -> str | None:
+    """Sim/Não do "ainda está na usina?" do meuGuarda: o botão, ou "sim"/"não" escrito dentro de 30 min da pergunta."""
+    perg = _MG_PERGUNTA.get(telefone)
+    if botao.startswith(PREFIXO + "mg:"):
+        resposta = botao.split(":")[2]
+    else:
+        if perg is None or _agora() - perg[1] > PERGUNTA_VALE:
+            _MG_PERGUNTA.pop(telefone, None)
+            return None
+        t = _sem_acento(texto).strip(" .!")
+        resposta = "sim" if _SIM.match(t) else "nao" if _NAO.match(t) else None
+        if resposta is None:
+            return None
+    _MG_PERGUNTA.pop(telefone, None)
+    return await _entrada_mg(db, user, "resposta", resposta=resposta) or "Anotado."
 
 
 async def _acabar(db, user, mp, usina: int, nome: str, telefone: str, servico: str | None) -> str:
@@ -291,11 +356,16 @@ async def _acabar(db, user, mp, usina: int, nome: str, telefone: str, servico: s
         return "⚠️ Não consegui finalizar agora. Mande «acabei» de novo daqui a pouco."
     if not fechadas:
         qual = f" de {_NOME[servico]}" if servico else ""
+        mg = await _entrada_mg(db, user, "saiu")
+        if mg:                                            # a OS já estava fechada, mas os alarmes ainda não: ativa
+            return mg
         return await _falar(db, user, nome, [f"não há serviço{qual} aberto dele nesta usina; nada foi fechado"], None,
                             f"Não há serviço{qual} aberto seu nesta usina. Quando começar, é só mandar as fotos.")
     feitos = " e ".join(dict.fromkeys(_NOME.get(f.get("servico"), "roçada") for f in fechadas))
-    return await _falar(db, user, nome, [f"finalizado e registrado hoje: {feitos}"], None,
-                        f"✅ Finalizado: {feitos}. Obrigado!")
+    texto = await _falar(db, user, nome, [f"finalizado e registrado hoje: {feitos}"], None,
+                         f"✅ Finalizado: {feitos}. Obrigado!")
+    mg = await _entrada_mg(db, user, "saiu")
+    return f"{texto}\n{mg}" if mg else texto
 
 
 # --------------------------------------------------------------------------- a IA: entender e falar

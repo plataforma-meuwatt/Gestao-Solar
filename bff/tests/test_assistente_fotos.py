@@ -440,3 +440,48 @@ async def test_quem_o_meuplano_nao_reconhece_como_zelador_segue_o_caminho_de_sem
     await assistente.atender(_foto(p, 1, "roçada depois tarefa 9331"))
     assert cenario.bot.llm == ["[📷 1 foto(s) recebida(s), ainda não anexada(s)] roçada depois tarefa 9331"]
     assert h.PENDENTES[p.id].resumo.startswith("Anexar 1 foto(s)")
+
+
+@pytest.fixture
+def mg(monkeypatch):
+    """O meuGuarda de mentira (a regra "Entrada na usina" de lá): guarda as chamadas e responde como ele."""
+    from app.services import assistente_meuguarda as mgs
+    st = SimpleNamespace(chamadas=[], valendo=False)
+
+    class _MG:
+        async def entrada(self, acao, motivo=None, resposta=None):
+            st.chamadas.append((acao, motivo, resposta))
+            if acao == "entrou":
+                nova, st.valendo = not st.valendo, True
+                return {"texto": "Pode trabalhar, Fulano. Em Pirapozinho: os avisos das câmeras desligados até 15:00." if nova
+                        else "Já está valendo.", "execucao_id": 7, "nova": nova}
+            if acao == "saiu" or resposta == "nao":
+                st.valendo = False
+                return {"texto": "Pronto: câmeras ativadas em Pirapozinho.", "execucao_id": 7, "nova": False}
+            return {"texto": "Beleza, sigo de olho.", "execucao_id": 7, "nova": False}
+
+    monkeypatch.setattr(mgs, "disponivel", lambda user: True)
+    monkeypatch.setattr(mgs, "cliente", lambda user: _MG())
+    return st
+
+
+async def test_a_foto_da_rocagem_desliga_os_alarmes_e_o_acabei_ativa(db, cenario, zel, mg):
+    """Central de automação do meuGuarda (08/12/2026): a 1ª foto salva avisa a entrada (o texto de lá só na 1ª vez); o
+    «acabei» ativa; o "ainda está na usina?" é respondido pelo botão ou por "sim" escrito."""
+    from app.services import assistente_zelador as z
+    p = _zelador(db)
+    await assistente.atender(_foto(p, 1, "roçada antes"))
+    assert mg.chamadas[-1][0] == "entrou" and "roçada, antes" in mg.chamadas[-1][1]
+    assert "Pode trabalhar" in cenario.bot.enviados[-1]
+    await assistente.atender(_foto(p, 2, "roçada durante"))
+    assert len(mg.chamadas) == 2 and "Pode trabalhar" not in cenario.bot.enviados[-1]   # já valendo: não repete
+    assert await z.pergunta_mg(p, 7, "Você ainda está na usina?")
+    assert zel.botoes[-1] == ["Sim, estou", "Não, já saí"]
+    await assistente.atender(_botao(p, 3, "zl:mg:sim:7", "Sim, estou"))
+    assert mg.chamadas[-1] == ("resposta", None, "sim") and "sigo de olho" in cenario.bot.enviados[-1]
+    assert await z.pergunta_mg(p, 7, "Você ainda está na usina?")
+    await assistente.atender(_texto(p, 4, "Não, já saí"))                  # escrito, sem o botão
+    assert mg.chamadas[-1] == ("resposta", None, "nao") and "ativadas" in cenario.bot.enviados[-1]
+    await assistente.atender(_foto(p, 5, "veneno"))
+    await assistente.atender(_texto(p, 6, "Acabei usina"))
+    assert mg.chamadas[-1][0] == "saiu" and "ativadas" in cenario.bot.enviados[-1]

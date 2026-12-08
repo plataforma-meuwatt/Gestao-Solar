@@ -875,6 +875,8 @@ MEUGUARDA: list[Rota] = [
          sonda=False, nao_sondada_porque=_SO_COM_PESSOA),
     Rota("mg.classificar_lote", "POST", "/api/alarmes/classificar-lote", "Classificar os eventos em massa",
          essencial=False, sonda=False, nao_sondada_porque="Escreve: só roda com o Sim de quem pede pelo bot."),
+    Rota("mg.entrada", "POST", "/api/automacao/entrada", "Entrada na usina: a foto da roçagem desliga os alarmes, o «acabei» ativa",
+         essencial=False, sonda=False, nao_sondada_porque="Escreve: desliga e ativa os alarmes da usina do zelador."),
 ]
 
 

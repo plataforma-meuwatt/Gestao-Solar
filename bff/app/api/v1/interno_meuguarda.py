@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -102,3 +103,22 @@ async def posicoes(usina_id: int, pessoa: str, db: Session = Depends(get_db)) ->
     if aviso and not o_e_m:
         aviso = "O mapa foi lido em parte: algumas marcações podem faltar."
     return {**base, "cameras": cameras, "aviso": aviso}
+
+
+class _Pergunta(BaseModel):
+    pessoa: str = Field(max_length=120)
+    execucao_id: int
+    texto: str = Field(max_length=500)
+
+
+@router.post("/perguntar", dependencies=[Depends(_porta)])
+async def perguntar(b: _Pergunta, db: Session = Depends(get_db)) -> dict:
+    """A central de automação do meuGuarda (08/12/2026) pergunta à pessoa que entrou na usina se ela ainda está lá: as câmeras
+    não a veem. Vai pelo WhatsApp do bot, com Sim e Não; o toque volta ao meuGuarda pela sessão dela (`assistente_zelador`).
+    `{enviado}`: False sem celular, sem o meuGuarda liberado ou com o gateway fora; quem chamou avisa o monitoramento."""
+    from app.services import assistente_zelador
+    user = db.scalar(select(User).where(User.apelido == (b.pessoa or "").strip().lower()))
+    if user is None or not user.ativo or not user.entra_no_meuguarda:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _NAO)
+    db.commit()
+    return {"enviado": await assistente_zelador.pergunta_mg(user, b.execucao_id, b.texto)}
