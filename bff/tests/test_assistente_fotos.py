@@ -449,8 +449,9 @@ def mg(monkeypatch):
     st = SimpleNamespace(chamadas=[], valendo=False)
 
     class _MG:
-        async def entrada(self, acao, motivo=None, resposta=None):
+        async def entrada(self, acao, motivo=None, resposta=None, ref=None):
             st.chamadas.append((acao, motivo, resposta))
+            st.refs = getattr(st, "refs", []) + [ref]
             if acao == "entrou":
                 nova, st.valendo = not st.valendo, True
                 return {"texto": "Pode trabalhar, Fulano. Em Pirapozinho: os avisos das câmeras desligados até 15:00." if nova
@@ -475,13 +476,14 @@ async def test_a_foto_da_rocagem_desliga_os_alarmes_e_o_acabei_ativa(db, cenario
     assert "Pode trabalhar" in cenario.bot.enviados[-1]
     await assistente.atender(_foto(p, 2, "roçada durante"))
     assert len(mg.chamadas) == 2 and "Pode trabalhar" not in cenario.bot.enviados[-1]   # já valendo: não repete
-    assert await z.pergunta_mg(p, 7, "Você ainda está na usina?")
+    assert await z.pergunta_mg(p, "p7", "Você ainda está na usina?")
     assert zel.botoes[-1] == ["Sim, estou", "Não, já saí"]
-    await assistente.atender(_botao(p, 3, "zl:mg:sim:7", "Sim, estou"))
-    assert mg.chamadas[-1] == ("resposta", None, "sim") and "sigo de olho" in cenario.bot.enviados[-1]
-    assert await z.pergunta_mg(p, 7, "Você ainda está na usina?")
+    await assistente.atender(_botao(p, 3, "zl:mg:sim:p7", "Sim, estou"))
+    assert mg.chamadas[-1] == ("resposta", None, "sim") and mg.refs[-1] == "p7" and "sigo de olho" in cenario.bot.enviados[-1]
+    assert await z.pergunta_mg(p, "p8", "Chegando: desligar os alarmes?", [("sim", "Sim, desligar"), ("nao", "Não")])
+    assert zel.botoes[-1] == ["Sim, desligar", "Não"]
     await assistente.atender(_texto(p, 4, "Não, já saí"))                  # escrito, sem o botão
-    assert mg.chamadas[-1] == ("resposta", None, "nao") and "ativadas" in cenario.bot.enviados[-1]
+    assert mg.chamadas[-1] == ("resposta", None, "nao") and mg.refs[-1] == "p8" and "ativadas" in cenario.bot.enviados[-1]
     await assistente.atender(_foto(p, 5, "veneno"))
     await assistente.atender(_texto(p, 6, "Acabei usina"))
     assert mg.chamadas[-1][0] == "saiu" and "ativadas" in cenario.bot.enviados[-1]

@@ -61,7 +61,7 @@ VENCIDA = "Essas fotos já foram salvas ou passaram de 30 minutos. Se faltou alg
 NAO_RECONHECIDO = "⚠️ O meuPlano não reconheceu você como zelador desta usina. Nada foi salvo: fale com a Splendor."
 FALHOU = "⚠️ Não consegui salvar agora. Mande a foto de novo daqui a pouco."
 #: A pergunta "você ainda está na usina?" do meuGuarda (a central de automação de lá, 08/12/2026): telefone → (execução, quando).
-_MG_PERGUNTA: dict[str, tuple[int, datetime]] = {}
+_MG_PERGUNTA: dict[str, tuple[str, datetime]] = {}
 _SIM = re.compile(r"^(sim|s|to|tô|estou|sim estou|to aqui|tô aqui|estou aqui|ainda estou|ainda to|ainda tô)\b")
 _NAO = re.compile(r"^(nao|não|n|ja sai|já saí|ja saí|sai|saí|nao estou|não estou)\b")
 _ACABEI = re.compile(r"\b(acabei|acabamos|terminei|terminamos|finalizei|finalizamos|conclui|concluimos|encerrei)\b")
@@ -152,7 +152,7 @@ def _perguntar(telefone: str, o_que: str, servico: str | None = None) -> None:
 
 
 # --------------------------------------------------------------------------- o meuGuarda (alarmes da usina)
-async def _entrada_mg(db, user, acao: str, motivo: str | None = None, resposta: str | None = None) -> str | None:
+async def _entrada_mg(db, user, acao: str, motivo: str | None = None, resposta: str | None = None, ref: str | None = None) -> str | None:
     """A regra "Entrada na usina" do meuGuarda, com a sessão do próprio zelador: a foto da roçagem desliga os alarmes da
     usina ("entrou"), o «acabei» ativa ("saiu"). Devolve o texto de lá só quando há o que dizer (a entrada começou agora, ou
     terminou); falha não atrapalha a foto (vai ao log)."""
@@ -161,7 +161,7 @@ async def _entrada_mg(db, user, acao: str, motivo: str | None = None, resposta: 
         return None
     db.commit()                                           # solta a conexão enquanto o meuGuarda responde
     try:
-        r = await mgs.cliente(user).entrada(acao, motivo, resposta)
+        r = await mgs.cliente(user).entrada(acao, motivo, resposta, ref)
     except httpx.HTTPStatusError as e:
         log.info("zelador: meuGuarda %s deu %s", acao, e.response.status_code)
         return None
@@ -175,14 +175,15 @@ async def _entrada_mg(db, user, acao: str, motivo: str | None = None, resposta: 
     return r.get("texto")
 
 
-async def pergunta_mg(user, execucao_id: int, texto: str) -> bool:
-    """O meuGuarda pede: as câmeras não viram ninguém; pergunta se ele ainda está na usina (Sim/Não)."""
+async def pergunta_mg(user, ref: str, texto: str, opcoes: list[tuple[str, str]] | None = None) -> bool:
+    """O meuGuarda pergunta (a central de automação de lá): "chegando, desligar os alarmes?", "ainda está na usina?", "ativar?".
+    Os botões e a referência vêm de lá; o toque (ou "sim"/"não" escrito) volta com a referência."""
     if not user.telefone:
         return False
-    ok = await enviar(user.telefone, texto, [{"id": f"{PREFIXO}mg:sim:{execucao_id}", "titulo": "Sim, estou"},
-                                             {"id": f"{PREFIXO}mg:nao:{execucao_id}", "titulo": "Não, já saí"}])
+    opcoes = opcoes or [("sim", "Sim, estou"), ("nao", "Não, já saí")]
+    ok = await enviar(user.telefone, texto, [{"id": f"{PREFIXO}mg:{v}:{ref}", "titulo": t} for v, t in opcoes])
     if ok:
-        _MG_PERGUNTA[user.telefone] = (execucao_id, _agora())
+        _MG_PERGUNTA[user.telefone] = (str(ref), _agora())
     return ok
 
 
@@ -331,8 +332,10 @@ async def responder(db, user, telefone: str, evento: dict, texto: str | None) ->
 async def _responde_mg(db, user, telefone: str, botao: str, texto: str | None) -> str | None:
     """Sim/Não do "ainda está na usina?" do meuGuarda: o botão, ou "sim"/"não" escrito dentro de 30 min da pergunta."""
     perg = _MG_PERGUNTA.get(telefone)
+    ref = perg[0] if perg else None
     if botao.startswith(PREFIXO + "mg:"):
-        resposta = botao.split(":")[2]
+        partes = botao.split(":")
+        resposta, ref = partes[2], (partes[3] if len(partes) > 3 else ref)
     else:
         if perg is None or _agora() - perg[1] > PERGUNTA_VALE:
             _MG_PERGUNTA.pop(telefone, None)
@@ -342,7 +345,7 @@ async def _responde_mg(db, user, telefone: str, botao: str, texto: str | None) -
         if resposta is None:
             return None
     _MG_PERGUNTA.pop(telefone, None)
-    return await _entrada_mg(db, user, "resposta", resposta=resposta) or "Anotado."
+    return await _entrada_mg(db, user, "resposta", resposta=resposta, ref=ref) or "Anotado."
 
 
 async def _acabar(db, user, mp, usina: int, nome: str, telefone: str, servico: str | None) -> str:

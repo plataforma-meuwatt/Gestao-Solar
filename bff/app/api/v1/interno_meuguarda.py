@@ -105,10 +105,17 @@ async def posicoes(usina_id: int, pessoa: str, db: Session = Depends(get_db)) ->
     return {**base, "cameras": cameras, "aviso": aviso}
 
 
+class _Opcao(BaseModel):
+    valor: str = Field(pattern="^(sim|nao)$")
+    titulo: str = Field(max_length=20)
+
+
 class _Pergunta(BaseModel):
     pessoa: str = Field(max_length=120)
-    execucao_id: int
     texto: str = Field(max_length=500)
+    ref: str | None = Field(None, max_length=20)          # a pergunta lá (p<id>); o jeito antigo mandava a execução
+    execucao_id: int | None = None
+    opcoes: list[_Opcao] | None = Field(None, max_length=3)
 
 
 @router.post("/perguntar", dependencies=[Depends(_porta)])
@@ -121,4 +128,5 @@ async def perguntar(b: _Pergunta, db: Session = Depends(get_db)) -> dict:
     if user is None or not user.ativo or not user.entra_no_meuguarda:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _NAO)
     db.commit()
-    return {"enviado": await assistente_zelador.pergunta_mg(user, b.execucao_id, b.texto)}
+    return {"enviado": await assistente_zelador.pergunta_mg(user, b.ref or str(b.execucao_id), b.texto,
+                                                            [(o.valor, o.titulo) for o in b.opcoes] if b.opcoes else None)}
