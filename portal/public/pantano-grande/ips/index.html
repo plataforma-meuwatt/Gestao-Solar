@@ -33,6 +33,10 @@
   .ip { font-family:ui-monospace,Menlo,Consolas,monospace; color:var(--ac); white-space:nowrap }
   .so .ip { color:var(--mut) }
   footer { color:var(--mut); font-size:.8rem; text-align:center }
+  a.cofre { align-items:center; justify-content:flex-start; gap:14px; background:var(--card); border:1px solid var(--linha); border-radius:10px; padding:14px }
+  .cofre svg { width:48px; height:48px; flex:none; color:var(--ac) }
+  .cofre .nome { font:700 1.05rem/1.2 Figtree,system-ui,sans-serif }
+  .cofre .sub { display:block; margin-top:2px }
 </style>
 </head>
 <body>
@@ -50,6 +54,20 @@
     <p>2. Toque no equipamento.</p>
     <p>3. Se aparecer <b>"Sua conexão não é particular"</b> (ou "não é segura"), é normal: toque em <b>Avançado</b> e depois em <b>Continuar para 192.168.100…</b> No Firefox: <b>Avançado</b> → <b>Aceitar o risco e continuar</b>.</p>
   </div>
+
+  <!-- O cofre (Vaultwarden) pela VPN: o nginx do servidor da VPN só deixa entrar os IPs liberados
+       (o PC da usina, 10.200.10.24, é um deles). A conta da Avant só enxerga a organização da usina. -->
+  <a class="cofre" href="https://cofre.splendoroem.com.br/#/vault" target="_blank" rel="noopener">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="5" y="6" width="38" height="34" rx="4"/>
+      <rect x="10" y="11" width="28" height="24" rx="2"/>
+      <circle cx="24" cy="23" r="6"/>
+      <path d="M24 17v2M24 27v2M18 23h2M28 23h2"/>
+      <path d="M11 40v3M37 40v3"/>
+    </svg>
+    <span><span class="nome">Cofre de senhas da usina</span>
+      <span class="sub">Abre pelo PC da usina ou pela VPN · entre com a conta da Avant</span></span>
+  </a>
 
   <section>
     <h2>Dataloggers</h2>
