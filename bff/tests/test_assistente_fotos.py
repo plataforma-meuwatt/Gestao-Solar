@@ -487,3 +487,34 @@ async def test_a_foto_da_rocagem_desliga_os_alarmes_e_o_acabei_ativa(db, cenario
     await assistente.atender(_foto(p, 5, "veneno"))
     await assistente.atender(_texto(p, 6, "Acabei usina"))
     assert mg.chamadas[-1][0] == "saiu" and "ativadas" in cenario.bot.enviados[-1]
+
+
+async def test_sem_dizer_onde_o_sistema_propoe_a_os_mais_recente_do_tecnico_em_campo(db, cenario, monkeypatch):
+    """O Renan (08/12/2026): a foto do Cristiano vai, por regra, à OS mais atual dele; ele confirma ou diz outra."""
+    from datetime import date, timedelta
+    from app.models.user import VinculoProduto
+    p = _pessoa(db)
+    v = db.query(VinculoProduto).filter_by(gs_user_id=p.id, produto="meuplano").one()
+    v.usuario_remoto_id = "638"
+    db.commit()
+    hoje = date.today()
+    cenario.mp.tarefas[9400] = {"id": 9400, "name": "Reaperto", "status": "PROGRAMADA", "os_id": 1990,
+                                "plant_name": "UFV Tietê", "scheduled_date": hoje.isoformat()}
+    pedidos = []
+
+    async def _em_campo(campo_id):
+        pedidos.append(campo_id)
+        return [*cenario.mp.tarefas.values(),
+                {"id": 9401, "name": "Futura", "status": "PROGRAMADA", "os_id": 1999,
+                 "scheduled_date": (hoje + timedelta(days=3)).isoformat()},           # marcada para depois: não
+                {"id": 9402, "name": "Velha", "status": "PROGRAMADA", "os_id": 1700,
+                 "scheduled_date": (hoje - timedelta(days=9)).isoformat()}]            # mais antiga: não
+    cenario.mp.tarefas_em_campo = _em_campo
+    ctx = ger.Contexto(db=db, user=p, telefone=p.telefone)
+    ctx.historico, ctx.pedido = [], "[📷 1 foto(s)]"
+    fotos.guardar(p.telefone, _foto(p, 1))
+    r = await fotos.anexar_fotos(ctx, {})
+    assert pedidos == [638] and "erro" not in r
+    assert h.PENDENTES[p.id].resumo == "Anexar 1 foto(s) na ficha da tarefa #9400 «Reaperto»"
+    assert h.PENDENTES[p.id].detalhes == ["OS 1990 · UFV Tietê · a sua OS mais recente; se for outra, diga o número"]
+    assert (await fotos.minha_os_atual(ctx, {}))["os"] == 1990

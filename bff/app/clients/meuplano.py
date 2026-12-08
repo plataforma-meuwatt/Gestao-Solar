@@ -370,6 +370,13 @@ class MeuPlanoClient:
             return dados.get("items") or dados.get("results") or []
         return dados or []
 
+    async def tarefas_em_campo(self, campo_id: int) -> list[dict[str, Any]]:
+        """As tarefas em que a pessoa é o TÉCNICO EM CAMPO (chefe da OS ou delegado da tarefa): a mesma `/tasks`."""
+        dados = await self._get("/api/v1/meuacesso/tasks", campo_id=campo_id)
+        if isinstance(dados, dict):
+            return dados.get("items") or dados.get("results") or []
+        return dados or []
+
     async def notificacoes(self, token: str, grupo: str | None = None) -> list[dict[str, Any]]:
         return await self._get("/api/v1/meuacesso/me/notifications", token=token, group=grupo)
 

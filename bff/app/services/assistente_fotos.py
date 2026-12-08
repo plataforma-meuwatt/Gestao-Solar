@@ -16,8 +16,10 @@ aprovada só o gestor.
 
 import asyncio
 import logging
+from datetime import datetime
 from time import monotonic
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -117,6 +119,43 @@ def recusa(user, status: str | None, na_os: bool = False) -> str | None:
     return "está cancelada e não recebe anexo" if status == "CANCELADA" else f"está em {status} e não recebe anexo"
 
 
+async def os_atual(db, user, mp) -> dict | None:
+    """A tarefa aberta mais recente em que a pessoa é o técnico em campo, já com OS, sem as marcadas para depois de
+    hoje (Brasília). A "OS do dia" de quem manda foto ou relato sem dizer a OS; a pessoa confirma ou diz outra."""
+    from app.models.integracao import Produto
+    from app.services.vinculos import obter
+    v = obter(db, user.id, Produto.MEUPLANO)
+    if v is None or not (v.usuario_remoto_id or "").isdigit():
+        return None
+    hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat()
+    abertas = [t for t in await mp.tarefas_em_campo(int(v.usuario_remoto_id))
+               if t.get("os_id") and t.get("status") in ABERTA and (t.get("scheduled_date") or "") <= hoje]
+    return max(abertas, key=lambda t: (t.get("scheduled_date") or "", t["os_id"], t.get("created_at") or ""),
+               default=None)
+
+
+FERRAMENTA_OS_ATUAL = {"type": "function", "function": {
+    "name": "minha_os_atual",
+    "description": ("A OS do dia de quem fala: a tarefa aberta mais recente em que ela é o técnico em campo. Use quando "
+                    "ela relata o serviço (o que fez, o que achou) sem dizer a OS, e passe a OS a `manutencao` junto "
+                    "com o relato. Ela pode dizer outra OS (relato de dias atrás)."),
+    "parameters": {"type": "object", "properties": {}}}}
+
+
+async def minha_os_atual(ctx, a: dict) -> dict:
+    from app.services.vinculos import SemConexao, cliente_meuplano
+    try:
+        mp = cliente_meuplano(ctx.db, ctx.user.id, so_proprio=True)
+    except SemConexao as e:
+        return {"erro": f"Manutenção indisponível: {e}"}
+    ctx.db.commit()
+    t = await os_atual(ctx.db, ctx.user, mp)
+    if t is None:
+        return {"erro": "Nenhuma tarefa aberta em que a pessoa é técnico em campo: pergunte a OS."}
+    return {"os": t["os_id"], "tarefa": t["id"], "nome": t.get("name"), "usina": t.get("plant_name"),
+            "data": t.get("scheduled_date"), "situacao": t.get("status")}
+
+
 FERRAMENTA = {"type": "function", "function": {
     "name": "anexar_fotos",
     "description": ("Anexa as fotos e os vídeos que a pessoa mandou por aqui e ainda não foram anexados (a mensagem "
@@ -125,7 +164,8 @@ FERRAMENTA = {"type": "function", "function": {
                     "Vira uma ação que ela confirma no botão Sim. Passe a tarefa (o número dela) ou, se a pessoa só "
                     "disse a OS, a OS. Se ela disse a usina e o serviço (\"a roçagem de Tietê\"), ache a tarefa com "
                     "`manutencao` e chame esta ferramenta NA MESMA mensagem, sem perguntar Sim/Não em texto. Sem saber "
-                    "onde, pergunte em qual tarefa ou OS: não escolha por ela."),
+                    "onde, chame SEM tarefa e SEM OS: o sistema propõe a OS mais recente em que ela é o técnico em "
+                    "campo, e ela confirma no Sim ou diz outra OS (vale foto de dias atrás)."),
     "parameters": {"type": "object", "properties": {
         "tarefa": {"type": "integer", "description": "número da tarefa"},
         "os": {"type": "integer", "description": "número da OS, quando a pessoa não disse a tarefa"},
@@ -145,16 +185,20 @@ async def anexar_fotos(ctx, a: dict) -> dict:
         return {"erro": f"Manutenção indisponível: {e}"}
     ctx.db.commit()                                       # solta a conexão enquanto o meuPlano responde
     na_os = bool(a.get("anexos_da_os"))
-    tarefa_id = a.get("tarefa")
+    tarefa_id, escolhida = a.get("tarefa"), False
     try:
         if na_os:
             if not a.get("os"):
                 return {"erro": "Falta o número da OS: pergunte à pessoa em qual OS anexar."}
             alvo = await mp.ordem_servico(int(a["os"]))
         else:
+            if not tarefa_id and not a.get("os"):
+                atual = await os_atual(ctx.db, ctx.user, mp)
+                if atual is None:
+                    return {"erro": "A pessoa não é técnico em campo de nenhuma tarefa aberta no meuPlano: pergunte "
+                                    "em qual OS anexar."}
+                tarefa_id, escolhida = atual["id"], True
             if not tarefa_id:
-                if not a.get("os"):
-                    return {"erro": "Falta a tarefa ou a OS: pergunte à pessoa onde anexar."}
                 tarefas = await mp.tarefas_da_ordem(int(a["os"]))
                 cabem = [t for t in tarefas if recusa(ctx.user, t.get("status")) is None]
                 if len(cabem) != 1:
@@ -177,6 +221,8 @@ async def anexar_fotos(ctx, a: dict) -> dict:
               else f"Anexar {quantos(fotos)} na ficha da tarefa #{aid} «{titulo or 'sem nome'}»")
     lugar = " · ".join(x for x in ("" if na_os else f"OS {alvo['os_id']}" if alvo.get("os_id") else "",
                                    alvo.get("plant_name") or "") if x)
+    if escolhida:
+        lugar = " · ".join(x for x in (lugar, "a sua OS mais recente; se for outra, diga o número") if x)
     so_fotos = not any(f.get("video") for f in fotos)
     nada = "Nenhuma foto foi anexada." if so_fotos else "Nada foi anexado."
 

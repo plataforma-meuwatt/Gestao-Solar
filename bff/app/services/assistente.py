@@ -331,7 +331,11 @@ def _desfecho_do_meuplano(resumo: str, dados: Any) -> str:
     - senão ✅, com o resultado dele quando vem."""
     dados = dados if isinstance(dados, dict) else {}
     if dados.get("erro"):
-        return f"❌ O meuPlano recusou: {str(dados['erro']).rstrip('. ')}. Nada foi feito."
+        erro = str(dados["erro"]).rstrip(". ")
+        if erro.startswith(("[", "{")):                  # a validação crua de lá (OS 2090, 08/12/2026): fica no log
+            log.warning("meuPlano recusou com erro técnico: %s", erro[:2000])
+            erro = "um erro interno de lá nos dados do pedido, não no que você pediu"
+        return f"❌ O meuPlano recusou: {erro}. Nada foi feito."
     texto = resumo + _o_que_nasceu(dados, resumo)
     resultado = str(dados.get("resumo") or "").rstrip(". ")
     # o "Feito: <a proposta>" de lá não se repete (09/11/2026: "Alterar a OS (…). Resultado: Feito: Alterar a OS (…)")
@@ -453,6 +457,7 @@ FERRAMENTAS = {**ger.FERRAMENTAS, "manutencao": (manutencao, _MANUTENCAO),
                "alterar_relatorio": (relatorio.alterar_relatorio, relatorio.FERRAMENTA_ALTERAR),
                "os_sem_cadastro": (relatorio.os_sem_cadastro, relatorio.FERRAMENTA_LISTA),
                "anexar_fotos": (fotos.anexar_fotos, fotos.FERRAMENTA),
+               "minha_os_atual": (fotos.minha_os_atual, fotos.FERRAMENTA_OS_ATUAL),
                "assinar_pdf": (pdf.assinar_pdf, pdf.FERRAMENTA),
                "conta_de_energia": (conta.conta_de_energia, conta.FERRAMENTA),
                **catalogo.FERRAMENTAS,
@@ -993,7 +998,7 @@ def permitidas(user) -> list[str]:
         if user.perfil == Perfil.GESTOR_EMPRESA:             # gravar conta: só o gestor ("jamais o cliente pode enviar
             nomes.append("conta_de_energia")                 # algo, eu gestor sim", o dono, 17/11/2026)
     if "bot_meuplano" in ativo:
-        nomes += ["manutencao", "relatorio_da_os", "informacoes_do_relatorio", "anexar_fotos", "assinar_pdf",
+        nomes += ["manutencao", "relatorio_da_os", "informacoes_do_relatorio", "anexar_fotos", "minha_os_atual", "assinar_pdf",
                   "gravar_coordenada", "lugar_da_localizacao", "avaliar_lugar", "lugares_da_equipe", "local_da_usina", "relatorio_sem_cadastro", "alterar_relatorio", "os_sem_cadastro"]
     if user.perfil == Perfil.GESTOR_EMPRESA:               # avisar o cliente que a equipe chegou/terminou (05/12/2026)
         nomes += list(aviso_cliente.FERRAMENTAS)
@@ -1100,6 +1105,8 @@ de memória.
   `usina_helper`. Criar ou alterar no meuPlano (abrir OS, lançar o dia) → `manutencao`, com o pedido
   completo. Nunca pergunte "posso fazer? (Sim/Não)" em texto: chame a ferramenta, e o sistema mostra o resumo com o
   botão Sim.
+- "Relé" sozinho é o RELÉ DE PROTEÇÃO (regra do Renan, 08/12/2026); relé de temperatura só quando a pessoa diz
+  "temperatura". Ao repassar à `manutencao`, escreva "relé de proteção".
 {auto_bot.PROMPT}
 - CONTATO DE TRIP, de liga ou de desliga de um DISJUNTOR no mapa do helper (o "!" do unifilar: "associar o contato de
   trip do DJ BT SKID 1") → `usina_helper`, rota `/api/religa/mapa_editar` com op "declarar", o disjuntor, atributo
@@ -1134,10 +1141,12 @@ de memória.
   vê nenhum dos dois, e o texto depois é a legenda. Para anexar numa tarefa do meuPlano → `anexar_fotos` com a tarefa
   ou a OS (da legenda ou da conversa); pediu NA OS, não numa tarefa → `anexos_da_os`. Disse a usina e o
   serviço ("a roçagem de Tietê"): ache a tarefa com `manutencao` e chame `anexar_fotos` nesta mesma mensagem. Sem saber
-  onde, pergunte em qual tarefa ou OS. Ela confirma com Sim; o resto do pedido (lançar o dia…) segue depois do Sim.
+  onde (e na foto sem texto), chame `anexar_fotos` SEM tarefa e SEM OS: o sistema propõe a OS mais recente em que ela é
+  o técnico em campo; ela confirma ou diz outra OS (foto de dias atrás vale). Relato do serviço (o que fez, o que achou)
+  sem a OS: `minha_os_atual` e, com a OS dela, `manutencao` com o relato. Ela confirma com Sim; o resto do pedido (lançar o dia…) segue depois do Sim.
   Foto com o ANDAMENTO DE UMA OBRA ("hoje concretamos 40 estacas da quadra B", a cerca que ficou pronta) é o DIÁRIO
   DE OBRA, não tarefa: `manutencao` com o texto da pessoa (o meuPlano propõe a anotação, e as fotos vão junto dela
-  depois do Sim). Foto sem texto: pergunte a que se refere; a resposta dela leva as fotos.
+  depois do Sim).
   Foto de EQUIPAMENTO para o CADASTRO (plaqueta, etiqueta, o equipamento instalado) → `ler_plaqueta` e, com o que ela
   leu, `manutencao` para completar o equipamento; guardar a foto na ficha do equipamento → `fotos_no_equipamento`.
 - «[📄 PDF recebido: «nome»]» = um arquivo que a pessoa mandou aqui (você não o lê). Pedido de assinar ESSE arquivo
