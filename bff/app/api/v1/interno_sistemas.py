@@ -723,3 +723,35 @@ def usinas_da_maquina(request: Request, response: Response, alteradas_desde: dat
                                atualizado_em=u.atualizado_em, **_ref(quem, getattr(u, campo)))
                 for u in _alteradas(ligadas, desde)],
         desligadas=_desligadas(db, quem, desde) if desde is not None else [])
+
+
+class PresencaIn(BaseModel):
+    usina_gs: int
+    evento: str  # entrou | saiu
+
+
+@router.post("/presenca")
+async def presenca_na_usina(body: PresencaIn, request: Request, db: Session = Depends(get_db)) -> dict:
+    """O GPS do app do meuPlano (08/12/2026, a central de automação do meuGuarda em ladder): a pessoa ENTROU ou SAIU da cerca de
+    uma usina. Só o meuPlano fala aqui, com a chave dele; a pessoa é `X-Usuario-GS`. Sem a checagem da sessão do passe (é o
+    celular em segundo plano, não uma tela aberta): o pior que um evento falso faz é o meuGuarda PERGUNTAR à própria pessoa
+    ("desligar os alarmes?" / "ativar?") — desligar só com o Sim dela. O GS repassa ao meuGuarda com a sessão da pessoa
+    (`origem: gps`); a pergunta volta pelo WhatsApp (`interno_meuguarda.perguntar`)."""
+    import httpx
+    from app.services import assistente_meuguarda as mgs
+    if sistema(request) != "meuplano":                          # sem a chave: 401 (em `sistema`); outro sistema: 403
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só o meuPlano manda a presença.")
+    if body.evento not in ("entrou", "saiu"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "evento: entrou ou saiu")
+    texto = (request.headers.get("x-usuario-gs") or "").strip()
+    u = db.get(User, int(texto)) if texto.isdecimal() else None
+    if u is None or not u.ativo or not u.entra_no_meuguarda or not mgs.disponivel(u) or usina_da_pessoa(db, u, body.usina_gs, None) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _NAO)
+    db.commit()                                                 # solta a conexão enquanto o meuGuarda responde
+    try:
+        r = await mgs.cliente(u).entrada(body.evento, origem="gps", usina_gs_id=body.usina_gs)
+    except httpx.HTTPStatusError as e:
+        return {"ok": False, "status": e.response.status_code}
+    except httpx.HTTPError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "O meuGuarda não respondeu.")
+    return {"ok": True, "texto": r.get("texto")}
