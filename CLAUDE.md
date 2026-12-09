@@ -244,8 +244,12 @@ verdade.
 
 O banco é um **Postgres próprio na KingHost desde 09/12/2026** (contêiner `gestaosolar-db`, postgres:17, fora do
 Coolify, rede `coolify`, apelido `gestaosolar-db:5432`; sem porta na internet), configurado em `bff/.env` (não
-versionado; modelo em `.env.example`). Na VM srvclaude, o `bff/.env` chega nele pelo túnel
-`gestaosolar-db-tunel.service` (`127.0.0.1:54332`): **é a produção**, o que se grava daqui vale. Credenciais:
+versionado; modelo em `.env.example`). ⛔ **Na VM srvclaude NÃO existe `.env`** (regra do Renan, 09/12/2026: "não
+quero env, é tudo cofre"): as variáveis do BFF moram no item `.env Gestao Solar/Gestao-Solar/bff/.env` do cofre, e
+tudo roda por `cofre com "<item>" <comando>` (ex.: `cd bff && cofre com ".env Gestao Solar/Gestao-Solar/bff/.env" env
+PYTHONPATH=. venv/bin/python …`); a suíte de testes não precisa dele. A `DATABASE_URL` de lá chega ao banco pelo túnel
+`gestaosolar-db-tunel.service` (`127.0.0.1:54332`): **é a produção**, o que se grava daqui vale. Mudou um valor,
+edite o item no cofre; nunca recrie o arquivo. Credenciais:
 `/root/.segredos/gestaosolar-db-kinghost` (e no cofre). Backup: `gestaosolar-backup-banco.timer` na srvclaude (a cada 6 h,
 cifrado com age, `/root/backups/gestaosolar-banco/` da srvclaude). O Supabase BR (`heqlrgoyzeibnsbdrrwb`, de 04/11 a 09/12)
 ficou CONGELADO, sem gravação, como volta (`gestaosolar-supabase-acordado.timer` lê uma vez por dia para ele não pausar).
