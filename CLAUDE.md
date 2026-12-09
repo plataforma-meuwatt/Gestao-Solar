@@ -242,20 +242,25 @@ proprietário) contra os sistemas de verdade; `conferir_exportacao.py` e `confer
 entrada pelo GS nos sistemas (`docs/CONTRATO_PASSE.md` §2c: nada de tela de login ao vir do GS). Nenhum deles é teste automatizado: todos batem em API de
 verdade.
 
-O banco é o Postgres do Supabase, configurado em `bff/.env` (não versionado; modelo em
-`.env.example`). Duas armadilhas já resolvidas, que voltariam se alguém refizer a
-configuração do zero:
+O banco é um **Postgres próprio na KingHost desde 09/12/2026** (contêiner `gestaosolar-db`, postgres:17, fora do
+Coolify, rede `coolify`, apelido `gestaosolar-db:5432`; sem porta na internet), configurado em `bff/.env` (não
+versionado; modelo em `.env.example`). Na VM srvclaude, o `bff/.env` chega nele pelo túnel
+`gestaosolar-db-tunel.service` (`127.0.0.1:54332`): **é a produção**, o que se grava daqui vale. Credenciais:
+`/root/.segredos/gestaosolar-db-kinghost` (e no cofre). Backup: `gestaosolar-backup-banco.timer` na srvclaude (a cada 6 h,
+cifrado com age, `/root/backups/gestaosolar-banco/` da srvclaude). O Supabase BR (`heqlrgoyzeibnsbdrrwb`, de 04/11 a 09/12)
+ficou CONGELADO, sem gravação, como volta (`gestaosolar-supabase-acordado.timer` lê uma vez por dia para ele não pausar).
+API e gateway usam a URL direta (sem pooler), inclusive o `DATABASE_URL_MIGRACAO` do gateway.
 
 - A senha vai **url-encoded** na `DATABASE_URL` (`#` → `%23`), senão chega truncada.
-- A porta é a **5432** (session pooler), não a 6543: o transaction pooler não mantém a
-  sessão entre comandos e o Alembic precisa disso.
+- Histórico do Supabase: lá a porta era a **5432** (session pooler), não a 6543 (o transaction pooler não mantém a
+  sessão entre comandos e o Alembic precisa disso).
 
 ---
 
 ## 4. Stack
 
 **BFF:** Python 3.12+ · FastAPI · SQLAlchemy 2 · Pydantic v2 · Alembic · httpx (clientes dos
-upstreams) · Playwright (Chromium headless para PDF) · PostgreSQL (Supabase).
+upstreams) · Playwright (Chromium headless para PDF) · PostgreSQL 17 (próprio, na KingHost).
 
 **App:** Expo SDK 57 · React Native 0.86 · expo-router · zustand · TanStack Query 5 · axios ·
 expo-secure-store · expo-notifications · react-native-webview · expo-updates.
@@ -1347,7 +1352,7 @@ valendo em cada app (o Coolify aceita vários): ninguém cai na troca. A API, os
 (`app/app.json` → `apiUrl`). Falta o callback da Meta (o painel da Meta, não o código).
 
 Status do deploy: API do Coolify (`/root/bin/coolify-api.sh GET /deployments/<uuid>` na VM
-srvclaude). Variáveis: `/root/bin/coolify-envs.py`. O banco é o Supabase BR (sa-east-1) desde 04/11/2026 (`/root/bin/gestaosolar-migra-banco.sh`; o de us-west-1 ficou só leitura).
+srvclaude). Variáveis: `/root/bin/coolify-envs.py`. O banco é o Postgres próprio `gestaosolar-db` na KingHost desde 09/12/2026 (`/root/bin/gestaosolar-migra-banco-kinghost.sh`; ver §3); antes, o Supabase BR (04/11 a 09/12, hoje congelado como volta) e o de us-west-1 (só leitura).
 **O assistente do WhatsApp é do Gestão Solar (o guardião)** — `bff/app/services/assistente.py`. ⛔ **REGRA 1 do bot (dono, 07/11/2026: "ele jamais pode dizer algo sem consultar, erro grave… a regra 1 é essa")**: todo fato dos produtos sai de uma ferramenta chamada NAQUELA mensagem; a conversa de antes é só contexto. Está no topo do prompt e no código: a resposta que cita um registro pelo número (OS, tarefa, relatório, contrato, serviço) que a pessoa não escreveu nesta mensagem, ou diz que algo "já existe", sem nenhuma consulta na mensagem, não sai; a IA é obrigada a consultar (`de_memoria` + `CONSULTE` em `responder`, uma vez por mensagem).
 O número casa com UMA conta daqui (`gs_users.telefone`); sem conta, não há conversa. Um
 orquestrador (DeepSeek, `DEEPSEEK_API_KEY`) usa as ferramentas de GERAÇÃO
