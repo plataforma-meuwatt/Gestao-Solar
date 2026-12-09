@@ -230,7 +230,7 @@ def token_do_cliente(user_id: int) -> str:
     load_dotenv(str(RAIZ / ".env"))
     from app.core.security import criar_token
 
-    token, _expira = criar_token(user_id)
+    token, _expira = criar_token(user_id, minutos=60)   # curto e sem sessão: nada fica aberto depois da conferência
     return token
 
 

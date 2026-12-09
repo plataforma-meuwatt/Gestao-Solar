@@ -200,7 +200,7 @@ def token_do_gestor(user_id: int) -> str:
     load_dotenv(str(RAIZ / ".env"))
     from app.core.security import criar_token
 
-    token, _ = criar_token(user_id)
+    token, _ = criar_token(user_id, minutos=60)   # curto e sem sessão: nada fica aberto depois da conferência
     return token
 
 

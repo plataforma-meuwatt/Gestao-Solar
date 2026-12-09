@@ -964,7 +964,8 @@ sessão: sem ela toda rota devolve 401, e o SPA devolve 200 em qualquer caminho 
 ```python
 # de dentro de bff/, com PYTHONPATH=.
 from app.core.security import criar_token
-token, expira = criar_token(2)          # usuário 2 = a conta do dono, cliente, 7 usinas
+token, expira = criar_token(2, minutos=20)   # usuário 2 = a conta do dono; CURTO e sem `sid`: não fica sessão aberta
+                                             # (sem `minutos` nasce uma sessão de 30 dias na lista dele; 09/12/2026)
 ```
 
 Para a API, `Authorization: Bearer <token>`. Para a TELA, Playwright (o chromium já está no venv
