@@ -13,9 +13,12 @@ FROM python:3.12-slim
 
 # Sem .pyc e sem buffer: o log precisa sair na hora, não quando o buffer encher — um
 # processo que morre com log preso não deixa rastro do motivo.
+# MALLOC_ARENA_MAX=2: cada thread (to_thread do bot, PDF) ganha arenas de memória que a glibc não devolve; com 2 o
+# RSS para de crescer (no meuPlano, de até 748 MB para estável; plano KingHost, 09/12/2026).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app
+    PYTHONPATH=/app \
+    MALLOC_ARENA_MAX=2
 
 WORKDIR /app
 
