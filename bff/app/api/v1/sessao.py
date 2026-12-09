@@ -244,6 +244,8 @@ def lembrar(response: Response, cred: HTTPAuthorizationCredentials | None = Depe
     """Quem acabou de entrar num portão (ou abriu um com a sessão guardada) ganha o cookie de entrada. Já tendo um
     válido da MESMA pessoa, renova o mesmo (uma linha na lista de sessões, não uma por abertura)."""
     usuario, _ = _conta_do_portao(cred, db, request)
+    if _sid(cred) is None:      # o token curto, sem sessão (a foto do mapa que o bot tira, 5 min): não ganha a entrada
+        return                  # de 30 dias (cada foto deixava uma aberta: o plano KingHost, 09/12/2026)
     atual, sid = _do_cookie(request), None
     if atual is not None:
         try:

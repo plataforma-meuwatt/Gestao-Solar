@@ -68,3 +68,14 @@ def test_lembrar_de_novo_renova_a_mesma_sessao(client, db, publica):
     um = jwt.get_unverified_claims(client.cookies.get("gs_entrada"))["sid"]
     client.post("/api/sessao/lembrar", headers={**HOST, "Authorization": f"Bearer {oem}"})
     assert jwt.get_unverified_claims(client.cookies.get("gs_entrada"))["sid"] == um
+
+
+def test_o_token_curto_da_foto_do_mapa_nao_ganha_sessao_de_entrada(client, db, publica):
+    """O Chromium da API abre o portal com um token de 5 min, sem `sid`, para fotografar o mapa; o portal pedia o
+    cookie de entrada e nascia uma sessão de 30 dias que entra nos produtos sem senha (3 abertas em 04/12/2026)."""
+    from app.models.sessao import SessaoGS
+    u = _gerente(db)
+    curto = security.criar_token(u.id, minutos=5)[0]
+    r = client.post("/api/sessao/lembrar", headers={**HOST, "Authorization": f"Bearer {curto}"})
+    assert r.status_code == 204 and "gs_entrada=" not in r.headers.get("set-cookie", "")
+    assert db.query(SessaoGS).filter_by(gs_user_id=u.id, escopo="entrada").count() == 0
