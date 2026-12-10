@@ -173,3 +173,58 @@ def test_a_migracao_semeia_os_canais_so_o_telegram_ligado(banco):
         linhas = dict(c.execute(text("SELECT chave, habilitado FROM gs_central_canais")).all())
     motor.dispose()
     assert linhas == {"telegram": True, "whatsapp": False, "email": False, "sms": False, "push": False}
+
+
+def test_dois_processos_reivindicam_ao_mesmo_tempo_sem_pegar_o_mesmo_envio(banco):
+    """No Postgres de verdade: duas sessões reivindicam a mesma fila AO MESMO TEMPO; cada envio vai a uma só, e o
+    INSERT repetido do mesmo horário é barrado pela única."""
+    import threading
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy.orm import sessionmaker
+
+    from app.models.central import CentralEnvio
+    from app.models.empresa import Empresa
+    from app.models.user import Perfil, User
+    from app.services.central import config, versoes
+    from app.services.central import motor as central
+
+    motor_bd = create_engine(banco)
+    Sessao = sessionmaker(bind=motor_bd)
+    base = datetime(2026, 12, 10, 11, 0, tzinfo=UTC)
+    with Sessao() as db:
+        emp = Empresa(nome="Concorrência O&M")
+        db.add(emp)
+        db.flush()
+        u = User(apelido="conc", nome="Conc", perfil=Perfil.GESTOR_EMPRESA, empresa_id=emp.id, senha_hash="x")
+        db.add(u)
+        db.commit()
+        cfg = config.rascunho()
+        cfg["destinatarios"] = [{"user_id": u.id, "canais": ["telegram"]}]
+        g = versoes.criar(db, emp.id, u, cfg, "primeiro rascunho")
+        for i in range(40):
+            db.add(CentralEnvio(gatilho_id=g.id, versao_id=g.versao_atual_id, empresa_id=emp.id,
+                                agendado_para=base + timedelta(minutes=i), destinatario_id=u.id, canal="telegram",
+                                estado="agendado"))
+        db.commit()
+        repetido = CentralEnvio(gatilho_id=g.id, versao_id=g.versao_atual_id, empresa_id=emp.id, agendado_para=base,
+                                destinatario_id=u.id, canal="telegram", estado="agendado")
+        assert central._inserir(db, repetido) is False
+        db.commit()
+    agora = base + timedelta(hours=1)
+    pegos: list[list[int]] = [[], []]
+    largada = threading.Barrier(2)
+
+    def um(i):
+        with Sessao() as db:
+            largada.wait()
+            pegos[i], _ = central.reivindicar(db, agora)
+
+    fios = [threading.Thread(target=um, args=(i,)) for i in (0, 1)]
+    for f in fios:
+        f.start()
+    for f in fios:
+        f.join()
+    motor_bd.dispose()
+    assert not set(pegos[0]) & set(pegos[1])
+    assert len(pegos[0]) + len(pegos[1]) == 40

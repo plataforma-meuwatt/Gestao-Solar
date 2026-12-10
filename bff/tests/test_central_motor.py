@@ -324,6 +324,16 @@ async def test_destinatario_ve_so_as_usinas_do_recorte_dele(db, c, mw, tg):
     assert "Pirapozinho" not in texto and "Ibitinga" not in texto
 
 
+def test_usina_so_do_termovision_nao_entra_no_status(db, c):
+    from app.models.plant import PlantLink
+
+    db.add_all([PlantLink(nome="Mapa TV desligado", tv_codigo="TV-1", empresa_id=c.empresa.id, ativo=False),
+                PlantLink(nome="Mapa TV ligado à mão", tv_codigo="TV-2", empresa_id=c.empresa.id, ativo=True)])
+    db.commit()
+    nomes = {u.nome for u in motor.usinas_do_escopo(db, c.empresa.id, {"todas": True, "menos": []})}
+    assert nomes == {"Pirapozinho", "Tietê", "Ouro Fino", "Ibitinga"}
+
+
 async def test_sem_tabelas_a_volta_diz_e_nao_quebra(db, monkeypatch):
     from sqlalchemy.exc import OperationalError
 

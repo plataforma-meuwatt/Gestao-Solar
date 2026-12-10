@@ -79,8 +79,11 @@ def _teto(v: CentralVersao) -> timedelta:
 
 
 def usinas_do_escopo(db: Session, empresa_id: int, escopo: dict) -> list[PlantLink]:
-    """Todas as usinas ATIVAS do GS da empresa no escopo (com ou sem meuWatt)."""
-    q = select(PlantLink).where(PlantLink.empresa_id == empresa_id, PlantLink.ativo)
+    """Todas as usinas ATIVAS do GS da empresa no escopo, com meuWatt ou meuPlano. A que só tem o TermoVision não
+    entra (o Renan, 10/12/2026: o TermoVision é a única exceção ao GS como fonte única; ela nasce `ativo=False`, e
+    mesmo ligada à mão não é usina de status)."""
+    q = select(PlantLink).where(PlantLink.empresa_id == empresa_id, PlantLink.ativo,
+                                or_(PlantLink.mw_plant_slug.is_not(None), PlantLink.mp_usina_id.is_not(None)))
     if escopo.get("todas"):
         if escopo.get("menos"):
             q = q.where(PlantLink.id.not_in(escopo["menos"]))

@@ -98,8 +98,10 @@ def estado(db: Session = Depends(get_db), usuario: User = Depends(gestor_empresa
                     for u in contas.values()],
         "usinas": [{"id": p.id, "nome": p.nome, "monitorada": bool(p.mw_plant_slug)} for p in usinas],
         "usinas_a_confirmar": pendentes,
+        # lido da fila a cada abertura (nada guardado): esvaziou, diz 0
         "usinas_a_confirmar_aviso": (f"{pendentes} usina(s) aguardam confirmação e não entram na mensagem."
-                                     if pendentes else None),
+                                     if pendentes else "0 usinas aguardam confirmação: todas as usinas ativas do GS "
+                                                       "entram na mensagem."),
         "usinas_a_confirmar_link": "/minha-empresa/usinas",
         "modelo_blocos": [{"bloco": b, "chaves": sorted(k), "descricao": d} for b, (k, d) in modelo_texto.BLOCOS.items()],
         "modelo_padrao": modelo_texto.PADRAO,

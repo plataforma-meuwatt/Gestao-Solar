@@ -76,6 +76,11 @@ def test_canais_aparecem_com_o_estado_e_as_pendentes_de_confirmacao(http, c, db)
         "telegram": True, "whatsapp": False, "email": False, "sms": False, "push": False}
     assert r["usinas_a_confirmar"] == 1 and "não entram na mensagem" in r["usinas_a_confirmar_aviso"]
     assert {u["nome"]: u["monitorada"] for u in r["usinas"]}["Ibitinga"] is False
+    # o gerente decidiu (a fila esvaziou): a mesma tela passa a dizer 0, lido na hora
+    db.query(UsinaAConfirmar).update({"decisao": "outra"})
+    db.commit()
+    r = http.get("/api/empresa/central", headers=_h(c.gerente)).json()
+    assert r["usinas_a_confirmar"] == 0 and r["usinas_a_confirmar_aviso"].startswith("0 usinas")
 
 
 def test_versao_velha_e_409_e_motivo_curto_e_400(http, c, administrador):
