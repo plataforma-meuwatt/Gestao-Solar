@@ -101,6 +101,24 @@ def test_versao_velha_e_409_e_motivo_curto_e_400(http, c, administrador):
     assert curto.status_code == 400
 
 
+def test_versoes_e_auditoria_trazem_antes_e_depois_em_texto(http, c, administrador):
+    """M3 da revisão: cada versão diz o que mudou em relação à anterior, com nomes e não ids nem códigos."""
+    _conceder(http, administrador, c, c.kewyn)
+    g = http.post("/api/empresa/central/gatilhos", json={"config": apoio.cfg(c), "motivo": "criar o status"},
+                  headers=_h(c.kewyn)).json()
+    novo = apoio.cfg(c, nome="Status da tarde", horarios=["08:00", "17:30"])
+    r = http.put(f"/api/empresa/central/gatilhos/{g['id']}", json={"config": novo, "motivo": "horário da tarde",
+                                                                   "base": 1}, headers=_h(c.kewyn))
+    assert r.status_code == 200, r.text
+    vs = http.get(f"/api/empresa/central/gatilhos/{g['id']}/versoes", headers=_h(c.kewyn)).json()
+    assert vs[0]["numero"] == 2 and vs[-1]["mudancas"] == []
+    por_campo = {m["campo"]: m for m in vs[0]["mudancas"]}
+    assert por_campo["Nome"]["depois"] == "Status da tarde"
+    assert por_campo["Horários"]["depois"] == "08:00, 17:30"
+    aud = http.get("/api/empresa/central/auditoria", headers=_h(c.kewyn)).json()
+    assert any(m["campo"] == "Horários" for a in aud["linhas"] for m in a["mudancas"])
+
+
 def test_adm_liga_e_desliga_canal_com_motivo(http, administrador, db):
     h = {"Authorization": f"Bearer {criar_token_painel(administrador.id)[0]}"}
     """M2 da revisão: o motivo é obrigatório nos dois sentidos e cada mudança deixa uma linha de histórico."""

@@ -29,6 +29,7 @@ import {
   type ConfigDaCentral,
   type EstadoDaCentral,
   type GatilhoDaCentral,
+  type MudancaDaCentral,
 } from '@/features/api'
 import { mensagemDeErro } from '@/lib/api'
 
@@ -617,10 +618,26 @@ function Historico({ gatilho, podeEditar, aoFechar }: { gatilho: GatilhoDaCentra
           <li key={v.numero}>
             <span className="text-forte">v{v.numero}</span> · {diaHora(v.criada_em)} · {v.criada_por} · {v.quando}{' '}
             {v.config.ligado ? '(ligado)' : '(desligado)'} — <span className="text-rotulo">{v.motivo}</span>
+            <Mudancas lista={v.mudancas} />
           </li>
         ))}
       </ul>
     </Modal>
+  )
+}
+
+/** "campo: antes → depois", uma linha por mudança, com o texto inteiro (quebra linha, nunca corta). */
+function Mudancas({ lista }: { lista: MudancaDaCentral[] }) {
+  if (!lista.length) return null
+  return (
+    <ul className="mt-1 ml-3 space-y-0.5 text-xs">
+      {lista.map((m, i) => (
+        <li key={i} className="break-words whitespace-pre-wrap">
+          <span className="text-rotulo">{m.campo}:</span> <span className="text-fraco">{m.antes}</span>{' '}
+          → <span className="text-forte">{m.depois}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -640,6 +657,7 @@ function Auditoria() {
           {q.data.linhas.map((a) => (
             <li key={a.id}>
               {diaHora(a.em)} · <span className="text-forte">{a.acao_rotulo}</span> · {a.por ?? '—'} · {a.motivo}
+              <Mudancas lista={a.mudancas} />
             </li>
           ))}
         </ul>

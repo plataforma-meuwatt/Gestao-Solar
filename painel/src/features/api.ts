@@ -1584,6 +1584,9 @@ export type EnvioDaCentral = {
   tentativas_detalhe: { n: number; fase: string; canal: string; em: string; resultado: string | null; erro: string | null }[]
 }
 
+/** Uma linha "antes → depois", em texto pronto da API. */
+export type MudancaDaCentral = { campo: string; antes: string; depois: string }
+
 export type VersaoDaCentral = {
   numero: number
   criada_em: string
@@ -1591,11 +1594,13 @@ export type VersaoDaCentral = {
   motivo: string
   config: ConfigDaCentral
   quando: string
+  /** O que mudou em relação à versão anterior (vazio na primeira). */
+  mudancas: MudancaDaCentral[]
 }
 
 export type AuditoriaDaCentral = {
   integridade: { integra: boolean; linhas: number; quebra_id: number | null; motivo: string | null }
-  linhas: { id: number; em: string; acao: string; acao_rotulo: string; por: string | null; gatilho_id: number | null; motivo: string; diferencas: unknown }[]
+  linhas: { id: number; em: string; acao: string; acao_rotulo: string; por: string | null; gatilho_id: number | null; motivo: string; diferencas: unknown; mudancas: MudancaDaCentral[] }[]
 }
 
 export const estadoDaCentral = () => apiEmpresa.get<EstadoDaCentral>('/central').then((r) => r.data)
