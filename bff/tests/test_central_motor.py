@@ -459,3 +459,184 @@ def test_a_origem_central_passa_pela_trava_de_horario():
     from app.services import trava_de_horario
 
     assert trava_de_horario.proativa("central:1")
+
+
+# ── M4 da revisão de 10/12/2026: os canais que o Renan ainda vai ligar (WhatsApp, push) e o interruptor ─────────
+
+
+def _ligar_canal(db, chave):
+    canais.todos(db)[chave].habilitado = True
+    db.commit()
+
+
+@pytest.fixture
+def wa(db, monkeypatch):
+    """O WhatsApp ligado, com o gateway de mentira (com a idempotência dele) e a conversa do bot calada."""
+    from app.clients import whatsapp as gw
+    from app.services import assistente
+
+    _ligar_canal(db, "whatsapp")
+    g = apoio.Gateway()
+    monkeypatch.setattr(gw, "enviar_conteudo", g.enviar_conteudo)
+    monkeypatch.setattr(gw, "enviar_template", g.enviar_template)
+
+    async def nada(*a, **k):
+        return None
+
+    monkeypatch.setattr(assistente, "aviso_na_conversa", nada)
+    return g
+
+
+def _janela(monkeypatch, aberta: bool):
+    from app.services import automacoes
+
+    monkeypatch.setattr(automacoes, "na_janela", lambda db, user, agora=None: aberta)
+
+
+async def test_whatsapp_retomado_depois_da_queda_usa_a_mesma_chave_e_nao_manda_duas_vezes(db, c, mw, tg, wa,
+                                                                                            monkeypatch):
+    """Item 5 da §9: o gateway aceitou e o processo morreu antes do desfecho. A volta seguinte repete com a MESMA
+    `idempotencia`; o gateway devolve o que já mandou e a Meta não recebe a mensagem de novo."""
+    _janela(monkeypatch, True)
+    _ligado(db, c, destinatarios=[{"user_id": c.kewyn.id, "canais": ["whatsapp"]}])
+    _tudo_ok(mw, OITO)
+    agora = OITO + timedelta(seconds=10)
+    original = wa.enviar_conteudo
+
+    class Queda(BaseException):
+        pass
+
+    async def manda_e_cai(**k):
+        await original(**k)
+        raise Queda()
+
+    from app.clients import whatsapp as gw
+
+    monkeypatch.setattr(gw, "enviar_conteudo", manda_e_cai)
+    with pytest.raises(Queda):
+        await motor.rodar_tique(db, agora)
+    db.rollback()
+    monkeypatch.setattr(gw, "enviar_conteudo", original)
+    assert len(wa.enviados) == 1 and _envios(db)[0].estado == "enviando"
+    await motor.rodar_tique(db, agora + timedelta(minutes=3))           # o arrendamento venceu
+    e = _envios(db)[0]
+    assert e.estado == "enviado" and len(wa.enviados) == 1 and wa.chamadas == 2
+    chaves = [k["idempotencia"] for k in wa.enviados]
+    assert chaves == [f"central:{e.id}:whatsapp_texto:0"]
+    fases = [(t.n, t.fase, t.resultado) for t in db.scalars(select(CentralTentativa).where(
+        CentralTentativa.envio_id == e.id).order_by(CentralTentativa.id)).all()]
+    assert fases[:2] == [(1, "iniciada", None), (1, "desfecho", "incerta")] and fases[-1][2] == "aceita"
+
+
+async def test_whatsapp_fora_da_janela_sem_modelo_espera_a_pessoa_e_sai_na_conversa(db, c, mw, tg, wa, monkeypatch):
+    """Item 8 da §9: fora da janela de 24 h e sem modelo da Meta, `adiado`; a pessoa fala com o bot dentro do teto e
+    a mensagem sai antes da resposta, uma vez."""
+    _janela(monkeypatch, False)
+    _ligado(db, c, destinatarios=[{"user_id": c.kewyn.id, "canais": ["whatsapp"]}])
+    _tudo_ok(mw, OITO)
+    agora = OITO + timedelta(seconds=10)
+    await motor.rodar_tique(db, agora)
+    e = _envios(db)[0]
+    assert e.estado == "adiado" and wa.enviados == [] and e.texto
+    monkeypatch.setattr(motor, "_agora", lambda: agora + timedelta(minutes=20))
+    assert await motor.entregar_adiadas(db, c.kewyn) == 1
+    assert await motor.entregar_adiadas(db, c.kewyn) == 0                  # não sai duas vezes
+    e = _envios(db)[0]
+    assert e.estado == "entregue_na_conversa" and len(wa.enviados) == 1
+    assert wa.enviados[0]["texto"] == e.texto
+
+
+async def test_whatsapp_adiado_vence_no_teto_sem_sair(db, c, mw, tg, wa, monkeypatch):
+    _janela(monkeypatch, False)
+    _ligado(db, c, destinatarios=[{"user_id": c.kewyn.id, "canais": ["whatsapp"]}])
+    _tudo_ok(mw, OITO)
+    await motor.rodar_tique(db, OITO + timedelta(seconds=10))
+    await motor.rodar_tique(db, OITO + timedelta(minutes=61))
+    e = _envios(db)[0]
+    assert e.estado == "venceu" and "não chegou" in e.erro and wa.enviados == []
+    monkeypatch.setattr(motor, "_agora", lambda: OITO + timedelta(minutes=62))
+    assert await motor.entregar_adiadas(db, c.kewyn) == 0
+
+
+async def test_status_da_meta_anda_so_para_frente(db, c, mw, tg, wa, monkeypatch):
+    """Item 9 da §9: entregue e lida mudam o envio; "falhou" depois de lida não volta atrás; wamid de fora não mexe."""
+    _janela(monkeypatch, True)
+    _ligado(db, c, destinatarios=[{"user_id": c.kewyn.id, "canais": ["whatsapp"]}])
+    _tudo_ok(mw, OITO)
+    await motor.rodar_tique(db, OITO + timedelta(seconds=10))
+    assert _envios(db)[0].estado == "enviado"
+    wamid = wa.chaves[next(iter(wa.chaves))]["wamid"]
+    assert motor.status_da_meta(db, "wamid.de-outro", "entregue") is False
+    assert motor.status_da_meta(db, wamid, "entregue") is True
+    assert _envios(db)[0].estado == "entregue"
+    assert motor.status_da_meta(db, wamid, "lida") is True
+    assert motor.status_da_meta(db, wamid, "falhou") is False
+    e = _envios(db)[0]
+    assert e.estado == "lido" and e.entregue_em is not None and e.lido_em is not None
+
+
+async def test_push_que_quebra_no_meio_fica_incerto_e_nao_repete(db, c, mw, tg, monkeypatch):
+    """Push não tem idempotência: a exceção do envio e a queda depois da `iniciada` viram `incerto`, nunca repetição."""
+    from app.services import avisos, push
+
+    _ligar_canal(db, "push")
+    monkeypatch.setattr(avisos, "tokens_do_usuario", lambda db, u: ["ExponentPushToken[x]"])
+    chamadas = []
+
+    async def quebra(*a, **k):
+        chamadas.append(1)
+        raise RuntimeError("expo caiu no meio")
+
+    monkeypatch.setattr(push, "enviar", quebra)
+    _ligado(db, c, destinatarios=[{"user_id": c.kewyn.id, "canais": ["push"]}])
+    _tudo_ok(mw, OITO)
+    await motor.rodar_tique(db, OITO + timedelta(seconds=10))
+    await motor.rodar_tique(db, OITO + timedelta(minutes=5))
+    e = _envios(db)[0]
+    assert e.estado == "incerto" and "PODE ter saído" in e.erro and len(chamadas) == 1
+
+
+async def test_push_com_queda_depois_da_iniciada_vira_incerto(db, c, mw, tg, monkeypatch):
+    from app.services import avisos
+
+    _ligar_canal(db, "push")
+    monkeypatch.setattr(avisos, "tokens_do_usuario", lambda db, u: ["ExponentPushToken[x]"])
+    _ligado(db, c, destinatarios=[{"user_id": c.kewyn.id, "canais": ["push"]}])
+    agora = OITO + timedelta(seconds=10)
+    motor.materializar(db, agora)
+    e = _envios(db)[0]
+    motor.reivindicar(db, e.id, agora)
+    e.texto, e.evento_em, e.tentativas = "Status", agora, 1
+    motor._tentativa(db, e.id, 1, "iniciada", "push", agora)
+    db.commit()
+    await motor.rodar_tique(db, agora + timedelta(minutes=3))
+    e = _envios(db)[0]
+    assert e.estado == "incerto" and "PODE ter saído" in e.erro
+
+
+@pytest.mark.parametrize("desligada", [True, False])
+async def test_gs_central_desligada_nao_sobe_a_volta(monkeypatch, desligada):
+    """Item 17 da §9: com `GS_CENTRAL_DESLIGADA` a volta de um minuto nem nasce (o resto do motor segue)."""
+    import asyncio
+
+    from app import main
+
+    subiu = []
+
+    async def marca(nome):
+        subiu.append(nome)
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(main.settings, "gs_motor_minutos", 10)
+    monkeypatch.setattr(main.settings, "gs_automacoes_desligadas", True)
+    monkeypatch.setattr(main.settings, "gs_central_desligada", desligada)
+    monkeypatch.setattr(main, "_rodar_motor_de_tempos_em_tempos", lambda m: marca("motor"))
+    monkeypatch.setattr(main, "_rodar_central_de_minuto_em_minuto", lambda: marca("central"))
+
+    async def nada():
+        return None
+
+    monkeypatch.setattr(main.http_upstream, "fechar_sessoes", nada)
+    async with main._ciclo_de_vida(main.app):
+        await asyncio.sleep(0)
+    assert ("central" in subiu) is (not desligada) and "motor" in subiu
