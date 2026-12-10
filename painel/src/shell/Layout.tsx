@@ -37,6 +37,7 @@ import {
   X,
   type LucideIcon,
   History,
+  Sparkles,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import React from 'react'
@@ -107,6 +108,8 @@ const MENU: ItemMenu[] = [
   },
   // Sonda das rotas dos produtos, com a conexão de uma empresa: diagnóstico do SISTEMA.
   { para: '/rotas', rotulo: 'Rotas', icone: Route, area: 'rotas', grupo: 'Sistema' },
+  // Qual ponte Claude (de qual conta) atende os sistemas. Trocar pede a permissão própria (ia.trocar).
+  { para: '/ia', rotulo: 'Origem da IA', icone: Sparkles, area: 'ia', grupo: 'Sistema' },
   {
     para: '/diagnostico',
     rotulo: 'Diagnóstico',

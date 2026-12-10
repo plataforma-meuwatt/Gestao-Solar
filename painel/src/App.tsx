@@ -22,6 +22,7 @@ import { Rotas } from '@/features/rotas/Rotas'
 import { Usinas } from '@/features/usinas/Usinas'
 import { MeuWhatsapp } from '@/features/tecnico/MeuWhatsapp'
 import { Whatsapp } from '@/features/whatsapp/Whatsapp'
+import { OrigemDaIa } from '@/features/ia/OrigemDaIa'
 import { aoPerderSessao } from '@/lib/api'
 import { Layout, SoAdministrador, SoArea, SoEmpresa, SoTecnico, primeiraTela } from '@/shell/Layout'
 import { useAuth } from '@/store/auth'
@@ -157,6 +158,14 @@ export function App() {
               element={
                 <SoArea area="whatsapp">
                   <Whatsapp />
+                </SoArea>
+              }
+            />
+            <Route
+              path="/ia"
+              element={
+                <SoArea area="ia">
+                  <OrigemDaIa />
                 </SoArea>
               }
             />

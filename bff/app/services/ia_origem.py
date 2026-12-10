@@ -318,8 +318,8 @@ def trocar(db: Session, para: IaPerfil, *, por: User | None, origem: str, motivo
         raise Recusa(409, f"A IA já gasta a conta de {para.nome}.")
     e = IaEscolha(em=datetime.now(UTC), versao_anterior=atual, de_perfil_id=ativa.para_perfil_id if ativa else None,
                   para_perfil_id=para.id, por_id=por.id if por else None,
-                  por_nome=por.nome if por else {"fallback": "o sistema (fallback)",
-                                                 "script": "o script ia_conceder.py"}.get(origem, "o sistema"),
+                  por_nome=por.nome if por else {"fallback": "sistema (fallback automático)",
+                                                 "script": "script ia_conceder.py"}.get(origem, "sistema"),
                   origem=origem,
                   motivo=(motivo or "").strip() or None, ip=_ip(request) if request is not None else None)
     try:
