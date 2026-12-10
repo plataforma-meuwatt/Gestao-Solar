@@ -74,8 +74,13 @@ def _dias(v: Any) -> list[int]:
 
 
 def usinas_da_empresa(db: Session, empresa_id: int) -> list[PlantLink]:
-    return list(db.scalars(select(PlantLink).where(PlantLink.empresa_id == empresa_id, PlantLink.ativo)
-                           .order_by(PlantLink.nome)).all())
+    """As usinas que a Central pode citar: as mesmas de `motor.usinas_do_escopo` (B3 da revisão: a ativa só do
+    TermoVision aparecia no editor e nunca entrava na mensagem)."""
+    from sqlalchemy import or_
+
+    return list(db.scalars(select(PlantLink).where(
+        PlantLink.empresa_id == empresa_id, PlantLink.ativo,
+        or_(PlantLink.mw_plant_slug.is_not(None), PlantLink.mp_usina_id.is_not(None))).order_by(PlantLink.nome)).all())
 
 
 def _ids(v: Any) -> list[int]:

@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -90,7 +90,7 @@ def mudancas(db: Session, diferencas: dict | None) -> list[dict]:
     a tela desenhar "antes → depois" (M3 da revisão de 10/12/2026)."""
     saida = []
     for campo, par in (diferencas or {}).items():
-        a, d = (par + [None, None])[:2] if isinstance(par, list) else (None, par)
+        a, d = (par[0], par[1]) if isinstance(par, list) and len(par) == 2 else (None, par)
         if campo.startswith("modelo."):
             bloco = campo.split(".", 1)[1]
             rotulo = "Texto: " + (modelo_texto.BLOCOS[bloco][1].rstrip(".") if bloco in modelo_texto.BLOCOS
@@ -249,7 +249,7 @@ class TestarIn(BaseModel):
 
 def _erro(e: Exception):
     if isinstance(e, config.ConfigInvalida):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
+        raise HTTPException(422, str(e)) from None
     if isinstance(e, versoes.Conflito):
         raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from None
     raise e
@@ -368,7 +368,15 @@ async def reenviar(eid: int, body: MotivoIn, request: Request, db: Session = Dep
         raise HTTPException(status.HTTP_409_CONFLICT, "Passou do teto de atraso deste horário: o status de agora "
                                                       "seria outro. Use o Testar para mandar o de agora.")
     antes = e.estado
-    e.estado, e.reenvios, e.proxima_tentativa_em, e.rodando_ate = "a_tentar", (e.reenvios or 0) + 1, None, None
+    # B5 da revisão: a condição vai no UPDATE; dois cliques ao mesmo tempo dão um reenvio e um 409
+    pegou = db.execute(update(CentralEnvio).where(CentralEnvio.id == e.id,
+                                                  CentralEnvio.estado.in_(("falhou", "sem_canal", "incerto")))
+                       .values(estado="a_tentar", reenvios=func.coalesce(CentralEnvio.reenvios, 0) + 1,
+                               proxima_tentativa_em=None, rodando_ate=None, atualizado_em=agora)
+                       .returning(CentralEnvio.id).execution_options(synchronize_session=False)).first()
+    if pegou is None:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este envio já foi reenviado por outra pessoa agora mesmo.")
     auditoria.registrar(db, empresa_id=e.empresa_id, acao="reenviou", por=usuario, gatilho_id=e.gatilho_id,
                         alvo_id=e.destinatario_id, motivo=body.motivo, diferencas={"estado": [antes, "a_tentar"]},
                         request=request)

@@ -124,7 +124,20 @@ export function CentralDaEmpresa() {
   const [historico, setHistorico] = useState<GatilhoDaCentral | null>(null)
   const [testando, setTestando] = useState<GatilhoDaCentral | null>(null)
 
-  if (q.isLoading) return <Pagina titulo="Central de notificações">{<p className="text-fraco">Carregando…</p>}</Pagina>
+  if (q.isLoading)
+    return (
+      <Pagina titulo="Central de notificações">
+        <div role="status" className="grid animate-pulse">
+          <span className="sr-only">Carregando…</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={`grid gap-2 py-4 ${i ? 'border-t border-borda' : ''}`}>
+              <div className="h-4 w-2/5 rounded bg-superficie-alta" />
+              <div className="h-3 w-3/5 rounded bg-superficie-alta" />
+            </div>
+          ))}
+        </div>
+      </Pagina>
+    )
   if (q.error || !q.data)
     return (
       <Pagina titulo="Central de notificações">

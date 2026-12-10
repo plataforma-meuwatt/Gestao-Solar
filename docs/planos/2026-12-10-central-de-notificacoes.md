@@ -553,9 +553,38 @@ Depois de aplicado, a tela da Central deve mostrar 0 aguardando (o revisor confe
 - **Queda no meio:** Telegram, push e e-mail viram `incerto` (não repetem); WhatsApp repete com a mesma chave.
 - **Reenviar** (só falhou, sem canal ou incerto, dentro do teto) é uma tentativa a mais, com motivo na auditoria; o
   incerto avisa que pode duplicar.
-- **Ligar/desligar canal** é do administrador da plataforma (vale para todas as empresas); grava quem e quando na linha
-  do canal (`atualizado_por_id`), não na auditoria da Central, que é por empresa.
+- **Ligar/desligar canal** é do administrador da plataforma (vale para todas as empresas), com motivo nos dois
+  sentidos; cada mudança é uma linha só de acréscimo em `gs_central_canais_historico` (quem, quando, IP, motivo,
+  antes → depois; `GET /api/painel/central/canais/historico`), fora da auditoria da Central, que é por empresa.
 - **Leitura com o token da EMPRESA**, uma vez por horário para todos; cada destinatário vê só o recorte dele
   (`usinas_do_bot`).
 - **Prévia e teste** pedem motivo e vão à auditoria; o teste não conta como o horário (`teste=true`).
 - **Telegram:** o link da própria pessoa qualquer gerente gera; o de outra pessoa, só quem edita a Central.
+
+## 19. Revisão da rodada 1 (10/12/2026): o que foi corrigido e o que ficou
+
+Revisão em `docs/revisoes/2026-12-10-central-de-notificacoes-rodada1.md` (reprovada por (i) < 7).
+
+**Corrigido:** A1 (motivo em frase curta e inteira, sem URL, motivos iguais juntos; nenhum texto da Central fatiado,
+com teste que varre os módulos), M1 (um envio reivindicado por vez, arrendamento de 2 min, teto mínimo de 10 min),
+M2 (trilha só de acréscimo dos canais, motivo nos dois sentidos), M3 (antes → depois nas versões e na auditoria), M4
+(WhatsApp com a mesma chave, adiado/janela, status da Meta, push incerto, `GS_CENTRAL_DESLIGADA`, inversor `ignored`,
+lista longa), B1 (relés pela reserva na mensagem), B2 (carimbos com a hora real), B3 (editor com as mesmas usinas da
+mensagem), B5 (reenviar com a condição no UPDATE), B6 (salvar não solta a trava do materializar, que não regrava o
+relógio de uma versão que mudou), B8 (configuração inválida = 422) e o esqueleto no carregamento (parte do B4).
+
+Mudança de decisão junto com o A1: a lista de nomes não tem mais "… e mais N" (era texto escondido sem onde ver o
+resto); sai inteira, e a mensagem longa é dividida em partes pela quebra de linha (ou entre palavras), nunca cortada.
+
+**Ficou para depois, com o motivo:**
+
+- **B4, o resto:** horários como lista pesquisável com "adicionar" e o modelo como campos por bloco (hoje JSON num
+  `textarea`). É reescrever o editor; o servidor já recusa horário e bloco inválidos com a frase, então o risco é de
+  conforto, não de dado. Próxima rodada de tela.
+- **B7:** a cadeia de hash não detecta a remoção das ÚLTIMAS linhas sem uma âncora fora do banco. Só acontece com o
+  trigger desligado (dono do banco). Fica junto da pergunta 7 da §12 (papel separado no Postgres), que resolve os dois.
+- **Tela dos canais no adm-gs:** ligar e desligar canal segue só pela API (`PUT /api/painel/central/canais/{chave}`),
+  agora com trilha; a tela entra quando o Renan for ligar o segundo canal.
+- **B5 sob concorrência real:** a condição está no UPDATE; o teste é sequencial (a corrida não se reproduziu nem com 6
+  pedidos simultâneos na revisão).
+

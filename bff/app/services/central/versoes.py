@@ -48,8 +48,9 @@ def _gravar_versao(db: Session, gatilho: CentralGatilho, cfg: dict, numero: int,
 
 
 def _relogio(gatilho: CentralGatilho, cfg: dict, agora: datetime) -> None:
+    """O relógio da versão nova. A trava de um `materializar` em curso fica (B6 da revisão): ele confere a versão antes
+    de mexer no relógio, e soltá-la aqui deixaria outra volta materializar junto."""
     gatilho.proxima_em = agenda.proxima_hora(cfg["horarios"], cfg["dias"], agora) if cfg["ligado"] else None
-    gatilho.rodando_ate = None
 
 
 def criar(db: Session, empresa_id: int, por: User, cfg_entrada: dict, motivo: str | None,

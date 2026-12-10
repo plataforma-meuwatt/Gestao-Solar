@@ -640,3 +640,47 @@ async def test_gs_central_desligada_nao_sobe_a_volta(monkeypatch, desligada):
     async with main._ciclo_de_vida(main.app):
         await asyncio.sleep(0)
     assert ("central" in subiu) is (not desligada) and "motor" in subiu
+
+
+async def test_salvar_no_meio_do_materializar_nao_tem_o_relogio_regravado_pela_versao_velha(db, c, mw, tg,
+                                                                                         monkeypatch):
+    """B6 da revisão: quem salva a versão nova não solta a trava do materializar em curso, e o materializar não grava
+    o `proxima_em` calculado com a versão que leu antes."""
+    from app.services.central import agenda
+
+    _ligar_tg(db, c.kewyn)
+    dest = [{"user_id": c.kewyn.id, "canais": ["telegram"]}]
+    g = _ligado(db, c, destinatarios=dest)
+    gid = g.id
+    agora = OITO + timedelta(seconds=10)
+    original = agenda.horarios_entre
+    salvou = []
+
+    def no_meio(*a, **k):
+        if not salvou:
+            salvou.append(1)
+            versoes.nova_versao(db, db.get(CentralGatilho, gid), c.gerente,
+                                apoio.cfg(c, destinatarios=dest, ligado=True, horarios=["09:30"]),
+                                "só às 09:30", base=2, agora=agora)
+            assert db.get(CentralGatilho, gid).rodando_ate is not None       # a trava do materializar ficou
+        return original(*a, **k)
+
+    monkeypatch.setattr(agenda, "horarios_entre", no_meio)
+    motor.materializar(db, agora)
+    assert salvou
+    db.expire_all()
+    g = db.get(CentralGatilho, gid)
+    assert motor._utc(g.proxima_em) == datetime(2026, 12, 10, 12, 30, tzinfo=UTC)   # 09:30 de Brasília
+    assert g.rodando_ate is None
+
+
+def test_usina_so_do_termovision_nao_aparece_no_editor(db, c):
+    """B3 da revisão: o editor oferece as mesmas usinas que a mensagem cita."""
+    from app.models.plant import PlantLink
+    from app.services.central import config
+
+    db.add(PlantLink(nome="SoTermo Ativa", empresa_id=c.empresa.id, ativo=True, tv_codigo="tv-1"))
+    db.commit()
+    nomes = [u.nome for u in config.usinas_da_empresa(db, c.empresa.id)]
+    assert "SoTermo Ativa" not in nomes
+    assert nomes == [u.nome for u in motor.usinas_do_escopo(db, c.empresa.id, {"todas": True})]

@@ -83,7 +83,7 @@ def test_canais_aparecem_com_o_estado_e_as_pendentes_de_confirmacao(http, c, db)
     assert r["usinas_a_confirmar"] == 0 and r["usinas_a_confirmar_aviso"].startswith("0 usinas")
 
 
-def test_versao_velha_e_409_e_motivo_curto_e_400(http, c, administrador):
+def test_versao_velha_e_409_e_motivo_curto_e_422(http, c, administrador):
     _conceder(http, administrador, c, c.kewyn)
     _conceder(http, administrador, c, c.gerente)
     g = http.post("/api/empresa/central/gatilhos", json={"config": apoio.cfg(c), "motivo": "primeiro rascunho"},
@@ -98,7 +98,7 @@ def test_versao_velha_e_409_e_motivo_curto_e_400(http, c, administrador):
     assert velha.status_code == 409
     curto = http.put(f"/api/empresa/central/gatilhos/{g['id']}",
                      json={"config": apoio.cfg(c, nome="Quarto"), "motivo": "x", "base": 2}, headers=_h(c.kewyn))
-    assert curto.status_code == 400
+    assert curto.status_code == 422
 
 
 def test_versoes_e_auditoria_trazem_antes_e_depois_em_texto(http, c, administrador):

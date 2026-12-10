@@ -126,10 +126,13 @@ def materializar(db: Session, agora: datetime) -> dict:
     for gid in _pegar_gatilhos(db, agora):
         g = db.get(CentralGatilho, gid)
         db.refresh(g)
+        lida = g.versao_atual_id
+        proxima = g.proxima_em
+        erro_interno = None
         try:
             v = db.get(CentralVersao, g.versao_atual_id) if g.versao_atual_id else None
             if v is None or not v.ligado:
-                g.proxima_em = None
+                proxima = None
             else:
                 catalogo = svc_canais.todos(db)
                 teto = _teto(v)
@@ -163,16 +166,23 @@ def materializar(db: Session, agora: datetime) -> dict:
                                 criados += estado == "agendado"
                                 perdidos += estado == "perdido"
                 from app.services.central import agenda
-                g.proxima_em = agenda.proxima_hora(v.horarios, v.dias, agora)
-            g.ultimo_erro = None
+                proxima = agenda.proxima_hora(v.horarios, v.dias, agora)
         except Exception as e:                             # noqa: BLE001 — um gatilho quebrado não para os outros
             log.exception("central: materializar o gatilho %s falhou", gid)
             db.rollback()
-            g = db.get(CentralGatilho, gid)
-            g.ultimo_erro = f"erro interno ao preparar os envios ({type(e).__name__}); veja o log da API"
-        g.ultima_volta_em = agora
-        g.rodando_ate = None
+            erro_interno = f"erro interno ao preparar os envios ({type(e).__name__}); veja o log da API"
+        # B6 da revisão: o relógio só anda se a versão é a que esta volta leu (quem salvou no meio já gravou o dele)
+        mudou = db.execute(update(CentralGatilho).where(CentralGatilho.id == gid,
+                                                        CentralGatilho.versao_atual_id == lida)
+                           .values(proxima_em=proxima, ultimo_erro=erro_interno, ultima_volta_em=agora,
+                                   rodando_ate=None)
+                           .returning(CentralGatilho.id).execution_options(synchronize_session=False)).first() is None
+        if mudou:
+            db.execute(update(CentralGatilho).where(CentralGatilho.id == gid)
+                       .values(ultimo_erro=erro_interno, ultima_volta_em=agora, rodando_ate=None)
+                       .execution_options(synchronize_session=False))
         db.commit()
+        db.expire(g)
     return {"agendados": criados, "perdidos": perdidos}
 
 
