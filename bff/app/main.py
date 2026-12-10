@@ -35,6 +35,7 @@ from app.api.v1 import (
     interno_mapa_itens,
     interno_dispositivos,
     interno_fichas,
+    interno_ia,
     termovision_aviso,
     unifilar_publico,
     auth,
@@ -62,6 +63,7 @@ from app.api.v1 import (
     painel_clientes,
     painel_contatos,
     painel_empresas,
+    painel_ia,
     painel_notificacoes,
     motor_notificacoes,
     painel_usuarios,
@@ -365,6 +367,8 @@ app.include_router(interno_sistemas.router)
 app.include_router(interno_mapa_itens.router)
 app.include_router(interno_dispositivos.router)
 app.include_router(interno_fichas.router)
+app.include_router(interno_ia.router)
+app.include_router(painel_ia.router)
 app.include_router(empresa_fichas.router)
 app.include_router(empresa_fichas.router_tecnico)
 app.include_router(documents.router)

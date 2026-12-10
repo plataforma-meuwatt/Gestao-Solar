@@ -120,6 +120,16 @@ CATALOGO: list[Area] = [
         ),
         grupo="Sistema",
     ),
+    Area(
+        chave="ia",
+        rotulo="Origem da IA",
+        descricao=(
+            "Ver qual ponte Claude (de qual conta) atende os sistemas, a saúde de cada ponte e o histórico das "
+            "trocas. TROCAR e gerir pedem a permissão própria (ia.trocar / ia.gerir), que o administrador não tem "
+            "por perfil."
+        ),
+        grupo="Sistema",
+    ),
 ]
 
 CHAVES = {a.chave for a in CATALOGO}

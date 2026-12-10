@@ -16,6 +16,8 @@ from app.models.conversa_whatsapp import ConversaWhatsapp, RegistroBot
 from app.models.empresa import Empresa, MembroDaEmpresa, Proprietaria
 from app.models.caixa_pessoal import LigacaoDaCaixa
 from app.models.fluxo_paradas import FluxoParadas
+from app.models.ia_origem import (IaAuditoria, IaConfig, IaConsumidor, IaEscolha, IaPerfil, IaPermissao, IaSaude,
+                                  IaSaudeEvento)
 from app.models.integracao import EstadoTeste, Integracao, Produto
 from app.models.mcp import TokenMcp
 from app.models.notificacao import NotificacaoEnviada, NotificacaoPreferencia
@@ -35,6 +37,14 @@ from app.models.user import (
 )
 
 __all__ = [
+    "IaAuditoria",
+    "IaConfig",
+    "IaConsumidor",
+    "IaEscolha",
+    "IaPerfil",
+    "IaPermissao",
+    "IaSaude",
+    "IaSaudeEvento",
     "AcessoGS",
     "Automacao",
     "AutomacaoDisparo",
