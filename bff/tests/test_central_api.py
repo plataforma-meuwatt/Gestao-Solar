@@ -103,9 +103,24 @@ def test_versao_velha_e_409_e_motivo_curto_e_400(http, c, administrador):
 
 def test_adm_liga_e_desliga_canal_com_motivo(http, administrador, db):
     h = {"Authorization": f"Bearer {criar_token_painel(administrador.id)[0]}"}
-    assert http.put("/api/painel/central/canais/push", json={"habilitado": False}, headers=h).status_code == 400
-    r = http.put("/api/painel/central/canais/push", json={"habilitado": True}, headers=h)
+    """M2 da revisão: o motivo é obrigatório nos dois sentidos e cada mudança deixa uma linha de histórico."""
+    from app.models.central import CentralCanalHistorico
+
+    assert http.put("/api/painel/central/canais/push", json={"habilitado": True}, headers=h).status_code == 400
+    r = http.put("/api/painel/central/canais/push", json={"habilitado": True, "motivo": "o push ficou pronto"},
+                 headers=h)
     assert r.status_code == 200 and r.json()["habilitado"] is True
+    assert http.put("/api/painel/central/canais/push", json={"habilitado": True, "motivo": "de novo, ligar"},
+                    headers=h).status_code == 409
+    assert http.put("/api/painel/central/canais/push", json={"habilitado": False}, headers=h).status_code == 400
+    r = http.put("/api/painel/central/canais/push", json={"habilitado": False, "motivo": "teste do aparelho falhou"},
+                 headers=h)
+    assert r.status_code == 200 and r.json()["motivo"] == "teste do aparelho falhou"
+    hist = http.get("/api/painel/central/canais/historico", headers=h).json()
+    assert [(x["antes"], x["depois"], x["motivo"]) for x in hist] == [
+        ("ligado", "desligado", "teste do aparelho falhou"), ("desligado", "ligado", "o push ficou pronto")]
+    assert all(x["por"] == administrador.nome and x["chave"] == "push" for x in hist)
+    assert db.query(CentralCanalHistorico).count() == 2
 
 
 def test_link_do_telegram_de_outra_pessoa_so_quem_edita(http, c, administrador, monkeypatch):

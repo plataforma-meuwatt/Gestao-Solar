@@ -8,7 +8,7 @@ equipamentos, cronograma e OS não são replicados — vêm por API, sempre.
 from app.models.acesso_painel import AcessoPainel
 from app.models.automacao import Automacao, AutomacaoDisparo, MemoriaBot
 from app.models.billing import Invoice, Subscription
-from app.models.central import (CentralAuditoria, CentralCanal, CentralEnvio, CentralGatilho, CentralPermissao,
+from app.models.central import (CentralAuditoria, CentralCanal, CentralCanalHistorico, CentralEnvio, CentralGatilho, CentralPermissao,
                                 CentralTelegram, CentralTentativa, CentralVersao)
 from app.models.contato import ContatoPreferencia, ContatoUsina
 from app.models.acesso import AcessoGS
@@ -40,6 +40,7 @@ __all__ = [
     "AutomacaoDisparo",
     "CentralAuditoria",
     "CentralCanal",
+    "CentralCanalHistorico",
     "CentralTelegram",
     "CentralEnvio",
     "CentralGatilho",

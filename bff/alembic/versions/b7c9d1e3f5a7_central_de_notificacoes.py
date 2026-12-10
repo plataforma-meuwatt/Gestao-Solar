@@ -25,7 +25,7 @@ branch_labels = None
 depends_on = None
 
 #: As tabelas que só aceitam INSERT.
-SO_ACRESCIMO = ("gs_central_versoes", "gs_central_auditoria", "gs_central_tentativas")
+SO_ACRESCIMO = ("gs_central_versoes", "gs_central_auditoria", "gs_central_tentativas", "gs_central_canais_historico")
 #: Os canais, como DADO (o Renan, 10/12/2026: só o Telegram ligado por enquanto). A migração só INSERE o que falta:
 #: rodar de novo não religa o que alguém desligou.
 CANAIS = (
@@ -199,6 +199,21 @@ def upgrade() -> None:
             conexao.execute(sa.text("INSERT INTO gs_central_canais (chave, nome, habilitado, motivo, ordem) "
                                     "VALUES (:c, :n, :h, :m, :o)"),
                             {"c": chave, "n": nome, "h": habilitado, "m": motivo, "o": ordem})
+    if "gs_central_canais_historico" not in ja:
+        # ligar/desligar canal vale para TODAS as empresas: cada mudança é uma linha só de acréscimo (M2 da revisão)
+        op.create_table(
+            "gs_central_canais_historico",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("chave", sa.String(20), sa.ForeignKey("gs_central_canais.chave"), nullable=False),
+            sa.Column("em", _tz(), nullable=False),
+            sa.Column("por_id", sa.Integer(), sa.ForeignKey("gs_users.id"), nullable=True),
+            sa.Column("por_nome", sa.String(255), nullable=False),
+            sa.Column("habilitado_antes", sa.Boolean(), nullable=False),
+            sa.Column("habilitado_depois", sa.Boolean(), nullable=False),
+            sa.Column("motivo", sa.Text(), nullable=False),
+            sa.Column("ip", sa.String(64), nullable=True),
+        )
+        op.create_index("ix_gs_central_canais_historico_chave", "gs_central_canais_historico", ["chave"])
     if "gs_central_telegram" not in ja:
         op.create_table(
             "gs_central_telegram",
@@ -235,6 +250,6 @@ def downgrade() -> None:
             op.execute(f"DROP TRIGGER IF EXISTS {tabela}_sem_truncate ON {tabela}")
         op.execute("DROP FUNCTION IF EXISTS gs_so_acrescimo()")
         op.execute("ALTER TABLE gs_central_gatilhos DROP CONSTRAINT IF EXISTS fk_gs_central_gatilhos_versao_atual")
-    for tabela in ("gs_central_telegram", "gs_central_canais", "gs_central_permissoes", "gs_central_tentativas", "gs_central_envios", "gs_central_auditoria",
+    for tabela in ("gs_central_telegram", "gs_central_canais_historico", "gs_central_canais", "gs_central_permissoes", "gs_central_tentativas", "gs_central_envios", "gs_central_auditoria",
                    "gs_central_versoes", "gs_central_gatilhos"):
         op.drop_table(tabela)

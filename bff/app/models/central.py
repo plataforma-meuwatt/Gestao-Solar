@@ -199,6 +199,23 @@ class CentralCanal(Base):
     atualizado_por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id"), nullable=True)
 
 
+class CentralCanalHistorico(Base):
+    """Cada vez que o administrador liga ou desliga um canal (vale para todas as empresas): quem, quando, o motivo e
+    antes → depois. Só de acréscimo (trigger no Postgres), como a auditoria dos gatilhos."""
+
+    __tablename__ = "gs_central_canais_historico"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chave: Mapped[str] = mapped_column(String(20), ForeignKey("gs_central_canais.chave"), index=True)
+    em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id"), nullable=True)
+    por_nome: Mapped[str] = mapped_column(String(255))
+    habilitado_antes: Mapped[bool] = mapped_column(Boolean)
+    habilitado_depois: Mapped[bool] = mapped_column(Boolean)
+    motivo: Mapped[str] = mapped_column(Text)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
 class CentralTelegram(Base):
     """O Telegram de UMA conta do GS: o `chat_id` gravado quando a pessoa abre o link `t.me/<bot>?start=<código>` e
     o bot lê o `/start` (por `getUpdates`). O código é de uso único, vale 30 min e só o hash fica aqui."""

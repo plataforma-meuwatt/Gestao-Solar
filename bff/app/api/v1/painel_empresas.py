@@ -497,8 +497,18 @@ class CanalOut(BaseModel):
 
 class CanalIn(BaseModel):
     habilitado: bool
-    #: Por que está desligado (a tela do gerente mostra). Ao ligar, pode vir vazio.
+    #: Por que liga ou desliga (obrigatório nos dois sentidos: fica no histórico; desligado, a tela do gerente mostra).
     motivo: str | None = Field(default=None, max_length=500)
+
+
+class CanalHistoricoOut(BaseModel):
+    id: int
+    chave: str
+    em: datetime
+    por: str
+    antes: str
+    depois: str
+    motivo: str
 
 
 def _canal_out(c) -> CanalOut:
@@ -518,21 +528,46 @@ def canais_da_central(db: Session = Depends(get_db), admin: User = Depends(admin
 
 
 @router.put("/central/canais/{chave}", response_model=CanalOut)
-def ligar_canal(chave: str, body: CanalIn, db: Session = Depends(get_db),
+def ligar_canal(chave: str, body: CanalIn, request: Request, db: Session = Depends(get_db),
                 admin: User = Depends(administrador_atual)) -> CanalOut:
     """Liga ou desliga um canal para TODAS as empresas (o Renan liga o WhatsApp, o e-mail, o push quando estiverem
-    prontos). Desligar pede o motivo, que a tela do gerente mostra."""
+    prontos). O motivo é obrigatório nos dois sentidos, e cada mudança vira uma linha só de acréscimo no histórico
+    (quem, quando, motivo, antes → depois; M2 da revisão de 10/12/2026)."""
     from datetime import UTC
     from datetime import datetime as dt
 
+    from app.models.central import CentralCanalHistorico
+    from app.services import acessos
     from app.services.central import canais
 
     c = canais.todos(db).get(chave)
     if c is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Canal não encontrado.")
-    if not body.habilitado and not (body.motivo or "").strip():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Diga por que o canal fica desligado.")
-    c.habilitado, c.motivo = body.habilitado, (None if body.habilitado else body.motivo.strip())
-    c.atualizado_em, c.atualizado_por_id = dt.now(UTC), admin.id
+    motivo = (body.motivo or "").strip()
+    if len(motivo) < 5:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Diga por que o canal " + ("fica ligado." if body.habilitado else "fica desligado."))
+    if c.habilitado == body.habilitado:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"O canal {c.nome} já está {'ligado' if c.habilitado else 'desligado'}.")
+    agora = dt.now(UTC)
+    db.add(CentralCanalHistorico(chave=c.chave, em=agora, por_id=admin.id, por_nome=admin.nome,
+                                 habilitado_antes=c.habilitado, habilitado_depois=body.habilitado, motivo=motivo,
+                                 ip=acessos._ip(request)))
+    c.habilitado, c.motivo = body.habilitado, (None if body.habilitado else motivo)
+    c.atualizado_em, c.atualizado_por_id = agora, admin.id
     db.commit()
     return _canal_out(c)
+
+
+@router.get("/central/canais/historico", response_model=list[CanalHistoricoOut])
+def historico_dos_canais(db: Session = Depends(get_db),
+                         admin: User = Depends(administrador_atual)) -> list[CanalHistoricoOut]:
+    """Quem ligou e desligou cada canal, quando, por quê, antes → depois (o mais novo primeiro)."""
+
+    from app.models.central import CentralCanalHistorico
+
+    est = lambda b: "ligado" if b else "desligado"                         # noqa: E731
+    linhas = db.scalars(select(CentralCanalHistorico).order_by(CentralCanalHistorico.id.desc()).limit(200)).all()
+    return [CanalHistoricoOut(id=h.id, chave=h.chave, em=h.em, por=h.por_nome, antes=est(h.habilitado_antes),
+                              depois=est(h.habilitado_depois), motivo=h.motivo) for h in linhas]

@@ -78,6 +78,8 @@ def dados(banco):
         envio = db.execute(text("SELECT id FROM gs_central_envios")).scalar()
         db.execute(text("INSERT INTO gs_central_tentativas (envio_id, n, fase, canal, em) "
                         "VALUES (:e, 1, 'iniciada', 'telegram', now())"), {"e": envio})
+        db.execute(text("INSERT INTO gs_central_canais_historico (chave, em, por_nome, habilitado_antes, "
+                        "habilitado_depois, motivo) VALUES ('push', now(), 'G1', false, true, 'push pronto')"))
         db.commit()
         ids = {"empresa": emp.id, "user": g1.id, "gatilho": g.id}
     yield motor, Sessao, ids
@@ -94,6 +96,9 @@ def dados(banco):
     "UPDATE gs_central_tentativas SET resultado = 'aceita'",
     "DELETE FROM gs_central_tentativas",
     "TRUNCATE gs_central_tentativas",
+    "UPDATE gs_central_canais_historico SET motivo = 'x'",
+    "DELETE FROM gs_central_canais_historico",
+    "TRUNCATE gs_central_canais_historico",
 ])
 def test_as_tabelas_so_de_acrescimo_recusam_mudar_e_apagar(dados, sql):
     motor, _, _ = dados
