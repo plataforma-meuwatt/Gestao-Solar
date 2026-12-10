@@ -169,7 +169,7 @@ def materializar(db: Session, agora: datetime) -> dict:
             log.exception("central: materializar o gatilho %s falhou", gid)
             db.rollback()
             g = db.get(CentralGatilho, gid)
-            g.ultimo_erro = (str(e) or type(e).__name__)[:300]
+            g.ultimo_erro = f"erro interno ao preparar os envios ({type(e).__name__}); veja o log da API"
         g.ultima_volta_em = agora
         g.rodando_ate = None
         db.commit()

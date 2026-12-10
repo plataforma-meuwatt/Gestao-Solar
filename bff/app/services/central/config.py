@@ -31,6 +31,7 @@ PARAMETROS = {
 MAX_DESTINATARIOS = 50
 MAX_HORARIOS = 24
 MOTIVO_MIN = 5
+MOTIVO_MAX = 1000
 
 CAMPOS = ("nome", "ligado", "tipo", "conteudo", "horarios", "dias", "fuso", "escopo", "destinatarios", "modelo",
           "modelo_meta", "parametros")

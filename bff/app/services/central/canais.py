@@ -242,7 +242,7 @@ async def ler_vinculos(db: Session, agora: datetime | None = None) -> int:
             u = db.get(User, linha.user_id)
             de = msg.get("from") or {}
             linha.chat_id = chat_id
-            linha.nome_no_telegram = " ".join(x for x in (de.get("first_name"), de.get("last_name")) if x)[:80] \
+            linha.nome_no_telegram = " ".join(x for x in (de.get("first_name"), de.get("last_name")) if x) \
                 + (f" (@{de['username']})" if de.get("username") else "")
             linha.vinculado_em = agora
             linha.codigo_hash = linha.codigo_expira_em = None
@@ -273,12 +273,18 @@ def _partes(texto: str, tamanho: int) -> list[str]:
         return [texto]
     partes, atual = [], ""
     for linha in texto.split("\n"):
-        while len(linha) > tamanho:                        # uma linha gigante (não acontece no status) vai inteira
+        if len(linha) > tamanho:                           # uma linha gigante: divide entre as PALAVRAS, nunca nelas
             if atual:
                 partes.append(atual)
                 atual = ""
-            partes.append(linha[:tamanho])
-            linha = linha[tamanho:]
+            pedaco = ""
+            for palavra in linha.split(" "):
+                if pedaco and len(pedaco) + 1 + len(palavra) > tamanho:
+                    partes.append(pedaco)
+                    pedaco = palavra
+                else:
+                    pedaco = f"{pedaco} {palavra}" if pedaco else palavra
+            linha = pedaco
         if len(atual) + len(linha) + 1 > tamanho:
             partes.append(atual)
             atual = linha
@@ -287,6 +293,12 @@ def _partes(texto: str, tamanho: int) -> list[str]:
     if atual:
         partes.append(atual)
     return partes
+
+
+def _do_gateway(e) -> str:
+    """O gateway fora, numa frase curta e inteira (sem o texto cru da exceção, que traz o endereço interno)."""
+    st = getattr(e, "status", None)
+    return f"o gateway do WhatsApp respondeu erro {st}" if st else "não consegui falar com o gateway do WhatsApp"
 
 
 class Telegram:
@@ -381,9 +393,9 @@ class WhatsApp:
                     if not (rs[-1] or {}).get("ok"):
                         break
         except gw.GatewayIndisponivel as e:
-            n.status, n.erro = "falhou", str(e)[:500]
+            n.status, n.erro = "falhou", _do_gateway(e)
             db.commit()
-            return Saida("erro_permanente" if e.status in (400, 422) else "erro_transitorio", str(e)[:300],
+            return Saida("erro_permanente" if e.status in (400, 422) else "erro_transitorio", _do_gateway(e),
                          notificacao_id=n.id)
         except Exception as e:                             # noqa: BLE001
             return Saida("erro_transitorio", f"whatsapp: {type(e).__name__}", notificacao_id=n.id)
@@ -395,7 +407,7 @@ class WhatsApp:
                 if r.get("status") == "pendente":
                     return Saida("incerta", "o gateway tem esta mensagem pela metade: PODE ter saído",
                                  notificacao_id=n.id)
-                n.status, n.erro = "falhou", str(r.get("erro") or "a Meta recusou")[:500]
+                n.status, n.erro = "falhou", str(r.get("erro") or "a Meta recusou")
                 db.commit()
                 return Saida("erro_permanente", f"a Meta recusou: {r.get('erro') or '—'}", notificacao_id=n.id)
             wamid = wamid or r.get("wamid")
@@ -432,7 +444,7 @@ class Push:
         texto = envio.texto or ""
         titulo, _, corpo = texto.partition("\n")
         try:
-            r = await push.enviar(avisos.tokens_do_usuario(db, user), titulo[:120], corpo.strip() or titulo,
+            r = await push.enviar(avisos.tokens_do_usuario(db, user), titulo, corpo.strip() or titulo,
                                   {"tipo": "central", "envio_id": envio.id}, evento_em=envio.evento_em)
         except Exception as e:                             # noqa: BLE001
             return Saida("incerta", f"push: {type(e).__name__} (PODE ter saído)")
@@ -444,7 +456,7 @@ class Push:
         if r.enviados:
             return Saida("aceita", None, f"{r.enviados} aparelho(s)")
         if r.erros:
-            return Saida("erro_transitorio", "push: " + "; ".join(r.erros)[:300])
+            return Saida("erro_transitorio", "push: " + "; ".join(r.erros))
         return Saida("erro_permanente", "o aplicativo dessa pessoa não está mais registrado")
 
 
@@ -473,7 +485,7 @@ class Email:
         texto = envio.texto or ""
         m = EmailMessage()
         m["From"], m["To"] = s.gs_smtp_remetente, user.email
-        m["Subject"] = texto.split("\n", 1)[0][:150] or versao.nome
+        m["Subject"] = texto.split("\n", 1)[0] or versao.nome
         m["Message-ID"] = f"<{chave.replace(':', '.')}@gestao.solar>"
         m.set_content(texto)
 

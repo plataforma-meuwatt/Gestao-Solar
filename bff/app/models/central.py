@@ -64,7 +64,7 @@ class CentralVersao(Base):
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     criada_por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id"), nullable=True)
     #: Retrato: a conta pode mudar de nome, a versão diz quem era.
-    criada_por_nome: Mapped[str] = mapped_column(String(160))
+    criada_por_nome: Mapped[str] = mapped_column(String(255))
     motivo: Mapped[str] = mapped_column(Text)
     nome: Mapped[str] = mapped_column(String(120))
     ligado: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -97,7 +97,7 @@ class CentralAuditoria(Base):
     #: criou | editou | ligou | desligou | arquivou | testou | previa | concedeu_permissao | tirou_permissao | reenviou
     acao: Mapped[str] = mapped_column(String(30))
     por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id"), nullable=True)
-    por_nome: Mapped[str] = mapped_column(String(160))
+    por_nome: Mapped[str] = mapped_column(String(255))
     #: A conta de quem a ação trata (a permissão concedida, o destinatário do teste).
     alvo_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id"), nullable=True)
     motivo: Mapped[str] = mapped_column(Text, default="")
@@ -207,7 +207,7 @@ class CentralTelegram(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("gs_users.id"), primary_key=True)
     chat_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    nome_no_telegram: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    nome_no_telegram: Mapped[str | None] = mapped_column(Text, nullable=True)
     vinculado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     codigo_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     codigo_expira_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

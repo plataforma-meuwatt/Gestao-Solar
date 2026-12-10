@@ -35,7 +35,6 @@ from app.services.central import modelo_texto
 ORDEM = {"vermelho": 0, "amarelo": 1, "branco": 2, "verde": 3}
 FONTE = "meuWatt (Leituras e Monitoramento)"
 PARADA_KW = 1.0
-MAX_NOMES = 8
 
 
 @dataclass
@@ -79,15 +78,39 @@ def _kw(w: float) -> str:
 
 
 def _lista(nomes: list[str]) -> str:
-    """Até 8 nomes e "… e mais N": a lista curta diz quantos faltam (o texto nunca é cortado sem dizer)."""
-    if len(nomes) <= MAX_NOMES:
-        return ", ".join(nomes)
-    return ", ".join(nomes[:MAX_NOMES]) + f" … e mais {len(nomes) - MAX_NOMES}"
+    """Todos os nomes, inteiros (⛔ texto nunca é cortado: a mensagem não tem onde "ver o resto")."""
+    return ", ".join(nomes)
 
 
-def _motivo(e: BaseException) -> str:
-    texto = str(e).strip()
-    return (texto[:120] if texto else type(e).__name__)
+def _motivo(e: BaseException | None) -> str:
+    """A falha em UMA frase curta e inteira, sem URL nem texto cru da exceção (A1 da revisão de 10/12/2026: o
+    `str(e)` do httpx leva o endereço do upstream e, fatiado, saía cortado no meio da palavra)."""
+    import httpx
+
+    if e is None:
+        return "o meuWatt respondeu vazio"
+    if isinstance(e, httpx.HTTPStatusError):
+        st = e.response.status_code
+        if st in (401, 403):
+            return f"o meuWatt recusou a conta da empresa (erro {st})"
+        if st == 404:
+            return "o meuWatt não conhece esta usina (erro 404)"
+        return f"o meuWatt respondeu erro {st}"
+    if isinstance(e, httpx.TimeoutException):
+        return "o meuWatt não respondeu a tempo"
+    if isinstance(e, (httpx.ConnectError, httpx.NetworkError)):
+        return "não consegui falar com o meuWatt"
+    if isinstance(e, RuntimeError) and "oem-gs" in str(e) and "http" not in str(e):
+        return str(e).rstrip(".")                         # a frase da integração ("ainda não conectou a conta…")
+    return "o meuWatt deu um erro inesperado"
+
+
+def _por_motivo(pares: list[tuple[str, str]]) -> list[str]:
+    """[(usina, motivo)] → "Tietê, Ibitinga: o meuWatt respondeu erro 500" (o motivo repetido aparece uma vez)."""
+    juntos: dict[str, list[str]] = {}
+    for usina, motivo in pares:
+        juntos.setdefault(motivo, []).append(usina)
+    return [f"{', '.join(us)}: {m}" for m, us in juntos.items()]
 
 
 def avaliar(usina: PlantLink, mon: Any, leit: Any, agora: datetime, frescor: timedelta) -> Fatos:
@@ -96,9 +119,8 @@ def avaliar(usina: PlantLink, mon: Any, leit: Any, agora: datetime, frescor: tim
 
     f = Fatos(usina.id, usina.nome, "verde", "")
     if isinstance(mon, BaseException) or not isinstance(mon, dict):
-        motivo = _motivo(mon) if isinstance(mon, BaseException) else "resposta vazia"
-        f.estado, f.resumo, f.falhou_leitura = "branco", f"não consegui ler ({motivo})", motivo
-        f.problemas.append(f"o meuWatt não respondeu ({motivo}); não sei dizer o estado")
+        motivo = _motivo(mon if isinstance(mon, BaseException) else None)
+        f.estado, f.resumo, f.falhou_leitura = "branco", f"não consegui ler: {motivo}", motivo
         f.prova = {"monitoramento": f"falhou: {motivo}"}
         return f
     data_at = _ts(mon.get("data_at"))
@@ -171,6 +193,8 @@ def avaliar(usina: PlantLink, mon: Any, leit: Any, agora: datetime, frescor: tim
                             "nao_conferidos": nao_conferidos, "conhecidos": conhecidos}
         if reserva:
             f.prova["reles"]["motivo"] = _motivo(leit) if isinstance(leit, BaseException) else "sem resposta"
+            if not nao_conferidos:                       # B1: a mensagem diz que os relés vieram pela reserva
+                f.problemas.append("relés lidos pela reserva (a tela Leituras não respondeu)")
         if mudos:
             f.problemas.append("relés: " + _lista(mudos))
         if nao_conferidos:
@@ -226,9 +250,10 @@ def compor(modelo: dict, fatos: list[Fatos], agendado: datetime, consulta: datet
     sem = sorted([f for f in fatos if f.estado == "sem_monitoramento"], key=lambda f: f.nome)
     falhas = [f for f in monit if f.falhou_leitura]
     if monit and len(falhas) == len(monit):
-        motivos = sorted({f.falhou_leitura for f in falhas})
-        linhas.append(r(modelo["falha_total"], {"icone": ic["branco"], "hora": hora(consulta),
-                                                "motivo": "; ".join(motivos)}))
+        motivos = {f.falhou_leitura for f in falhas}
+        motivo = (next(iter(motivos)) if len(motivos) == 1
+                  else "; ".join(_por_motivo([(f.nome, f.falhou_leitura) for f in falhas])))
+        linhas.append(r(modelo["falha_total"], {"icone": ic["branco"], "hora": hora(consulta), "motivo": motivo}))
     elif monit and all(f.estado == "verde" for f in monit):
         horas = sorted(f.leitura_em for f in monit if f.leitura_em)
         leituras = (hora(horas[0]) if horas[0] == horas[-1] or hora(horas[0]) == hora(horas[-1])

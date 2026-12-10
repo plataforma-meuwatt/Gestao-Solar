@@ -67,7 +67,7 @@ def registrar(db: Session, *, empresa_id: int, acao: str, por: User | None, moti
     for _ in range(5):
         em = datetime.now(UTC)
         a = CentralAuditoria(em=em, empresa_id=empresa_id, gatilho_id=gatilho_id, acao=acao,
-                             por_id=por.id if por else None, por_nome=(por.nome if por else "o sistema")[:160],
+                             por_id=por.id if por else None, por_nome=(por.nome if por else "o sistema"),
                              alvo_id=alvo_id, motivo=motivo or "", versao_antes_id=versao_antes_id,
                              versao_depois_id=versao_depois_id, diferencas=diferencas, ip=ip, aparelho=aparelho)
         anterior = _fim(db, empresa_id)

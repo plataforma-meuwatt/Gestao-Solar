@@ -28,7 +28,9 @@ def _motivo(motivo: str | None) -> str:
     m = (motivo or "").strip()
     if len(m) < config.MOTIVO_MIN:
         raise config.ConfigInvalida(f"Diga o motivo da mudança (pelo menos {config.MOTIVO_MIN} caracteres).")
-    return m[:1000]
+    if len(m) > config.MOTIVO_MAX:
+        raise config.ConfigInvalida(f"O motivo passa de {config.MOTIVO_MAX} caracteres: resuma.")
+    return m
 
 
 def versao_atual(db: Session, gatilho: CentralGatilho) -> CentralVersao | None:
@@ -38,7 +40,7 @@ def versao_atual(db: Session, gatilho: CentralGatilho) -> CentralVersao | None:
 def _gravar_versao(db: Session, gatilho: CentralGatilho, cfg: dict, numero: int, por: User, motivo: str,
                    agora: datetime) -> CentralVersao:
     v = CentralVersao(gatilho_id=gatilho.id, numero=numero, criada_em=agora, criada_por_id=por.id,
-                      criada_por_nome=por.nome[:160], motivo=motivo, hash=config.hash_de(cfg),
+                      criada_por_nome=por.nome, motivo=motivo, hash=config.hash_de(cfg),
                       **{k: cfg[k] for k in config.CAMPOS})
     db.add(v)
     db.flush()
