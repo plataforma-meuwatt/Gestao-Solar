@@ -381,6 +381,15 @@ def _valores_secretos(args: Any) -> list[str]:
 #: As ações do DIÁRIO DE OBRA do meuPlano que levam as fotos e vídeos da conversa (devolvem `midia_para`).
 OBRA_COM_MIDIA = {"anotar_diario_de_obra", "lancar_dia_de_obra"}
 
+#: As ações do meuPlano que CRIAM OS. A prévia delas tem de trazer a linha `kind="gerente"` (o Renan, 10/12/2026: a
+#: OS de Ibitinga foi proposta sem ele de gerente, a IA escreveu "o Renan não apareceu na proposta" e o Sim a criou
+#: assim). Sem a linha, o sistema NÃO propõe: o erro volta à IA, que pergunta à pessoa. É o contrato com o meuPlano
+#: (`tools_om._resolve_gerente` lá), não a leitura da prosa de ninguém.
+CRIAM_OS = {"criar_ordem_servico", "analisar_relato_de_campo"}
+SEM_GERENTE = ("O meuPlano não disse o GERENTE da OS (quem responde por ela no escritório): NADA foi proposto e não há o "
+               "que confirmar. Pergunte à pessoa quem é o gerente da OS e peça de novo ao meuPlano com o gerente dito. "
+               "Não diga que a OS vai ser aberta.")
+
 
 def _proposta_do_meuplano(ctx: ger.Contexto, r: dict, conversa: list[dict] | None = None,
                           feitos: tuple[str, ...] = (), acoes_feitas: tuple[tuple[str, dict], ...] = ()) -> dict:
@@ -395,6 +404,10 @@ def _proposta_do_meuplano(ctx: ger.Contexto, r: dict, conversa: list[dict] | Non
 
     acao, args = r.get("action") or "", r.get("args") or {}
     previa = r.get("preview") or {}
+    if acao in CRIAM_OS and not any(isinstance(ln, dict) and ln.get("kind") == "gerente"
+                                    for ln in previa.get("lines") or []):
+        log.warning("assistente: o meuPlano propôs %s sem a linha do gerente; não vira proposta", acao)
+        return {"erro": SEM_GERENTE}
     resumo = previa.get("summary") or acao or "ação no meuPlano"
     ctx.digitados.extend(_valores_secretos(args))          # "salve a senha do Wi-Fi: rede / X" — o X some de tudo
     # As fotos da conversa vão junto da anotação do DIÁRIO DE OBRA (27/11/2026): só nessa ação; nas outras (conta de
@@ -1790,12 +1803,17 @@ async def _seguir_no_meuplano(db: Session, user: User, telefone: str, p: Any, fe
                 return nao_seguiu(r["erro"])
             if r.get("type") == "proposal" and (r.get("action") or "", r.get("args") or {}) not in acoes_feitas:
                 ctx = ger.Contexto(db=db, user=user, telefone=telefone, pedido=p.pedido)
-                _proposta_do_meuplano(ctx, r, conversa, feitos=feitos, acoes_feitas=acoes_feitas)
+                proposta = _proposta_do_meuplano(ctx, r, conversa, feitos=feitos, acoes_feitas=acoes_feitas)
                 if digitados is not None:
                     digitados.extend(ctx.digitados)
-                bloco = helper.bloco_da_proposta(ctx.proposta) if ctx.proposta is not None else ""
-                return fim(bloco, bloco)
-            if r.get("type") == "proposal":
+                if ctx.proposta is not None:
+                    bloco = helper.bloco_da_proposta(ctx.proposta)
+                    return fim(bloco, bloco)
+                # recusada pelo sistema (a OS sem o gerente): a IA fica sabendo e decide (pergunta à pessoa)
+                resultado = {"erro": proposta.get("erro") or "O passo não virou proposta."}
+                conversa = [*conversa, {"role": "assistant", "content": "(o passo não virou proposta: "
+                                                                       f"{resultado['erro']})"}]
+            elif r.get("type") == "proposal":
                 # Um passo já feito neste pedido de novo (mesma ação, mesmos argumentos): oferecer seria pedir à
                 # pessoa para fazê-lo duas vezes (avaliação 16; 16/11/2026, o contato). A IA fica sabendo e decide.
                 resultado = {"erro": "O meuPlano propôs de novo um passo que já foi feito neste pedido. Já feito: "

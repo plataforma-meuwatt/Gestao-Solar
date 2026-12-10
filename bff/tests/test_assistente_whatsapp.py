@@ -554,7 +554,7 @@ class _MeuPlanoFalso:
         return {"status": "DONE", "type": "proposal", "action": "criar_ordem_servico",
                 "args": {"usina_id": 37, "nome": "Roçagem de 5 ruas"},
                 "preview": {"summary": "Abrir a OS 'Roçagem de 5 ruas' na UFV Ibitinga",
-                            "lines": [{"kind": "os", "text": "Técnico: Michel"}], "warnings": []}}
+                            "lines": [{"kind": "gerente", "text": "Gerente: Renan"}, {"kind": "os", "text": "Técnico: Michel"}], "warnings": []}}
 
     async def assistente_aplicar(self, token, acao, args):
         self.aplicadas.append((acao, args))
@@ -584,7 +584,7 @@ async def test_a_os_que_o_meuplano_propoe_e_criada_com_o_sim_da_pessoa_sem_senha
     assert falso.conversas[0][:2] == antes and falso.conversas[0][-1]["content"].startswith("Sim, crie a OS")
     assert "NADA foi executado" in proposta["instrucao"] and "Não fale de senha" in proposta["instrucao"]
     assert "SENHA DE ATUAÇÃO" not in proposta["instrucao"]
-    assert "sem_senha_de_atuacao" not in proposta and proposta["detalhes"] == ["Técnico: Michel"]
+    assert "sem_senha_de_atuacao" not in proposta and proposta["detalhes"] == ["Gerente: Renan", "Técnico: Michel"]
     bloco = h.bloco_da_proposta(ctx.proposta)
     assert "toque em *Sim*" in bloco and "senha" not in bloco
     assert await h.confirmar_por_mensagem(db, dono, dono.telefone, "sim") == h.ANTES_DO_RESUMO_SIM.format(
@@ -605,7 +605,7 @@ class _MeuPlanoEmPassos:
         self.aplicadas, self.conversas = [], []
         self.respostas = [
             {"status": "DONE", "type": "proposal", "action": "criar_ordem_servico", "args": {"nome": "Roçagem"},
-             "preview": {"summary": "Abrir a OS 'Roçagem de 5 ruas' na UFV Ibitinga", "lines": [], "warnings": []}},
+             "preview": {"summary": "Abrir a OS 'Roçagem de 5 ruas' na UFV Ibitinga", "lines": [{"kind": "gerente", "text": "Gerente: Renan"}], "warnings": []}},
             {"status": "DONE", "type": "proposal", "action": "mudar_status_os", "args": {"os_id": 1638},
              "preview": {"summary": "Mover a OS 1638 para CONCLUÍDA", "lines": [], "warnings": []}},
             {"status": "DONE", "type": "message", "text": "Pronto."},
@@ -2367,7 +2367,7 @@ class _MeuPlanoDoisPassos:
     async def assistente_run(self, token, run_id):
         if run_id == 1:
             return {"status": "DONE", "type": "proposal", "action": "criar_ordem_servico", "args": {"usina_id": 37},
-                    "preview": {"summary": "Criar OS em UFV Ibitinga com 1 tarefa(s)", "lines": [], "warnings": []}}
+                    "preview": {"summary": "Criar OS em UFV Ibitinga com 1 tarefa(s)", "lines": [{"kind": "gerente", "text": "Gerente: Renan"}], "warnings": []}}
         if self.segundo == "erro":
             return {"status": "ERROR", "error": "O modelo não respondeu."}
         return {"status": "DONE", "type": "proposal", "action": "fechar_os", "args": {"os_id": 1638},
@@ -2481,7 +2481,7 @@ async def test_o_resto_do_pedido_e_a_decisao_da_ia_nunca_a_prosa_do_meuplano(db,
     from app.services import assistente_helper as h
 
     criar = {"status": "DONE", "type": "proposal", "action": "criar_ordem_servico", "args": {"usina_id": 37},
-             "preview": {"summary": "Criar OS em UFV Ibitinga com 1 tarefa(s)", "lines": [], "warnings": []}}
+             "preview": {"summary": "Criar OS em UFV Ibitinga com 1 tarefa(s)", "lines": [{"kind": "gerente", "text": "Gerente: Renan"}], "warnings": []}}
     falta = ("fim_do_pedido", {"situacao": "falta", "texto": "A OS 1638 ainda tem a tarefa 8873 sem data de término"})
     pergunta = ("fim_do_pedido", {"situacao": "pergunta", "texto": "Qual foi a data de término da roçagem?"})
     feito = ("fim_do_pedido", {"situacao": "feito"})
@@ -2971,7 +2971,7 @@ class _MeuPlanoQueLe:
         if self.aplicadas:
             return {"status": "DONE", "type": "message", "text": "Pronto."}
         return {"status": "DONE", "type": "proposal", "action": "criar_ordem_servico", "args": {"usina_id": 37},
-                "preview": {"summary": "Criar OS em UFV Ibitinga com 1 tarefa(s)", "lines": [], "warnings": []}}
+                "preview": {"summary": "Criar OS em UFV Ibitinga com 1 tarefa(s)", "lines": [{"kind": "gerente", "text": "Gerente: Renan"}], "warnings": []}}
 
     async def assistente_aplicar(self, token, acao, args):
         self.aplicadas.append(acao)

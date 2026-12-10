@@ -986,6 +986,8 @@ def propor(ctx, resumo: str, prazo_s: int, executar, detalhes=(), avisos=(), par
             "vale_por_s": prazo_s,
             "instrucao": ("NADA foi executado. O SISTEMA acrescenta ao fim da sua resposta o resumo exato da ação e "
                           "pede que a pessoa responda SIM: diga em uma linha o que será feito e não repita o resumo. "
+                          "Se o resumo não traz alguém ou algo que a pessoa pediu, não escreva aviso ('não apareceu'): "
+                          "diga o que falta e peça a correção. "
                           "Não fale de senha (ação do meuPlano não pede senha), nunca diga que fez."),
         }
     return {

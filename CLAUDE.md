@@ -1134,6 +1134,17 @@ e o toque `pc:` é tratado ANTES do "botão de resumo antigo" do helper; só o t
 ação que esperava o Sim, e a ação que a IA arma junto com o começo da classificação não fica esperando. 403 do
 meuWatt = o papel da pessoa na usina não classifica (só admin, admin do sistema e operador): o bot diz e encerra.
 
+**OS do meuPlano pelo bot: sem GERENTE, não há proposta** (o Renan, 10/12/2026: pediu a OS de Ibitinga, o meuPlano a
+propôs sem ele de gerente, a IA escreveu "O Renan (gerente) não apareceu na proposta" e o Sim, logo embaixo, a criou
+assim; diagnóstico em `docs/planos/2026-12-10-os-sem-gerente.md`). A prévia das ações que CRIAM OS
+(`assistente.CRIAM_OS`, `bff/app/services/assistente.py:388`: `criar_ordem_servico` e `analisar_relato_de_campo`)
+tem de trazer a linha `kind="gerente"`; sem ela, `_proposta_do_meuplano` (`:394`) NÃO propõe e devolve à IA o erro
+`SEM_GERENTE` (pergunte à pessoa quem é o gerente), também no próximo passo de um pedido em vários Sim
+(`_seguir_no_meuplano`). É o contrato com o meuPlano (lá, `tools_om._resolve_gerente`: o gerente dito, senão quem
+pede se gere OS, senão o gerente dele ou o padrão da empresa, senão a pergunta; a prévia traz sempre as linhas
+`gerente`, `lider` e `auxiliares`); mudar o `kind` lá cala a criação de OS aqui. Nada lê a prosa da IA; a instrução
+da proposta só pede que ela não escreva aviso no lugar de pedir a correção. Teste: `tests/test_assistente_os_gerente.py`.
+
 **Relatório mensal NÃO REVISADO** (dono, 11/11/2026: "somente quando pedir por WhatsApp ou bot … será enviado, porém,
 com marca 'relatório não revisado'"): `relatorio_pdf` com o mês SEM relatório emitido pela equipe (geração ou
 paradas; o resumo executivo não tem) não diz mais "não há": pede o PDF não revisado ao gerador
