@@ -22,7 +22,9 @@ from app.models.user import User
 INICIO = "0" * 64
 ACOES = {"criou": "Criou", "editou": "Editou", "ligou": "Ligou", "desligou": "Desligou", "arquivou": "Arquivou",
          "testou": "Mandou um teste", "previa": "Pré-visualizou", "concedeu_permissao": "Concedeu a edição",
-         "tirou_permissao": "Tirou a edição", "reenviou": "Reenviou"}
+         "tirou_permissao": "Tirou a edição", "reenviou": "Reenviou",
+         "gerou_link_telegram": "Gerou o link do Telegram", "ligou_telegram": "Ligou o Telegram",
+         "desligou_telegram": "Desligou o Telegram"}
 
 
 def _utc(dt: datetime) -> datetime:

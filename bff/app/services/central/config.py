@@ -1,7 +1,7 @@
 """A configuração de uma versão: o que a tela manda, conferido, normalizado e com o hash.
 
-Tudo o que muda o comportamento do gatilho é DADO aqui (horários, dias, usinas, destinatários e canais, modelo, nome do
-modelo da Meta, limites) — o código só traz a SUGESTÃO do primeiro rascunho (`rascunho`). Destinatário e usina são
+Tudo o que muda o comportamento do gatilho é DADO aqui (horários, dias, usinas, destinatários e os canais de CADA um,
+modelo, nome do modelo da Meta, limites; os canais em si são linhas de `gs_central_canais`) — o código só traz a SUGESTÃO do primeiro rascunho (`rascunho`). Destinatário e usina são
 conferidos contra a empresa da sessão (nunca contra um id que a tela mandou de outra).
 """
 
@@ -22,9 +22,6 @@ from app.services.central import agenda, modelo_texto
 
 TIPOS = ("horario",)
 CONTEUDOS = {"status_usinas": "Status das usinas"}
-#: Os canais e se estão disponíveis (o e-mail não tem remetente: `GS_SMTP_*` sem caixa do GS).
-CANAIS = {"whatsapp": ("WhatsApp", None), "push": ("Aplicativo (push)", None),
-          "email": ("E-mail", "Indisponível: o Gestão Solar ainda não tem caixa de e-mail para mandar.")}
 #: parâmetro → (padrão, mínimo, máximo, o que é)
 PARAMETROS = {
     "frescor_min": (20, 5, 120, "Dado mais velho que isto não diz se a usina gera (min)"),
@@ -109,12 +106,17 @@ def contas_validas(db: Session, empresa_id: int) -> dict[int, User]:
                                         .order_by(User.nome)).all()}
 
 
-def _destinatarios(db: Session, empresa_id: int, v: Any) -> list[dict]:
+def _destinatarios(db: Session, empresa_id: int, v: Any, ja_escolhidos: set | None = None) -> list[dict]:
+    """`ja_escolhidos` = os pares (conta, canal) da versão anterior: o canal que o Renan desligou DEPOIS de escolhido não
+    trava a edição do resto (o envio dele fica "sem canal", visível); canal desligado NOVO é recusado."""
     if not isinstance(v, list):
         raise ConfigInvalida("Os destinatários são uma lista.")
     if len(v) > MAX_DESTINATARIOS:
         raise ConfigInvalida(f"São no máximo {MAX_DESTINATARIOS} destinatários.")
+    from app.services.central import canais as svc_canais
+
     contas = contas_validas(db, empresa_id)
+    catalogo = svc_canais.todos(db)
     vistos, saida = set(), []
     for d in v:
         if not isinstance(d, dict) or not str(d.get("user_id") or "").isdigit():
@@ -129,10 +131,10 @@ def _destinatarios(db: Session, empresa_id: int, v: Any) -> list[dict]:
         if not canais:
             raise ConfigInvalida(f"Escolha ao menos um canal para {contas[uid].nome}.")
         for c in canais:
-            if c not in CANAIS:
+            if c not in catalogo:
                 raise ConfigInvalida(f"Canal «{c}» não existe.")
-            if CANAIS[c][1]:
-                raise ConfigInvalida(f"{CANAIS[c][0]}: {CANAIS[c][1]}")
+            if not catalogo[c].habilitado and (uid, c) not in (ja_escolhidos or set()):
+                raise ConfigInvalida(f"{catalogo[c].nome} está desligado: {catalogo[c].motivo or 'sem motivo dito'}")
         vistos.add(uid)
         saida.append({"user_id": uid, "canais": canais})
     return sorted(saida, key=lambda x: x["user_id"])
@@ -151,7 +153,7 @@ def _parametros(v: Any) -> dict:
     return saida
 
 
-def conferir(db: Session, empresa_id: int, cfg: Any) -> dict:
+def conferir(db: Session, empresa_id: int, cfg: Any, anterior: dict | None = None) -> dict:
     """A configuração inteira, normalizada (a mesma entrada dá o mesmo hash)."""
     if not isinstance(cfg, dict):
         raise ConfigInvalida("A configuração veio vazia.")
@@ -173,7 +175,8 @@ def conferir(db: Session, empresa_id: int, cfg: Any) -> dict:
     return {"nome": nome, "ligado": bool(cfg.get("ligado")), "tipo": "horario", "conteudo": "status_usinas",
             "horarios": _horarios(cfg.get("horarios")), "dias": _dias(cfg.get("dias")), "fuso": fuso,
             "escopo": _escopo(db, empresa_id, cfg.get("escopo")),
-            "destinatarios": _destinatarios(db, empresa_id, cfg.get("destinatarios")),
+            "destinatarios": _destinatarios(db, empresa_id, cfg.get("destinatarios"), {
+                (d["user_id"], c) for d in (anterior or {}).get("destinatarios") or [] for c in d.get("canais") or []}),
             "modelo": modelo, "modelo_meta": meta, "parametros": _parametros(cfg.get("parametros"))}
 
 

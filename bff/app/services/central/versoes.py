@@ -79,8 +79,8 @@ def nova_versao(db: Session, gatilho: CentralGatilho, por: User, cfg_entrada: di
     if base is not None and atual is not None and atual.numero != base:
         raise Conflito(f"{atual.criada_por_nome} salvou a versão {atual.numero} enquanto você editava a "
                        f"{base}: recarregue e refaça a mudança.")
-    cfg = config.conferir(db, gatilho.empresa_id, cfg_entrada)
     antes = config.da_versao(atual) if atual else None
+    cfg = config.conferir(db, gatilho.empresa_id, cfg_entrada, antes)
     if atual is not None and config.hash_de(cfg) == atual.hash:
         raise Conflito("Nada mudou em relação à versão atual.")
     try:

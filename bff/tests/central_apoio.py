@@ -52,7 +52,7 @@ def cfg(c: Cenario, **mudar) -> dict:
     from app.services.central import config
 
     base = config.rascunho()
-    base["destinatarios"] = [{"user_id": c.kewyn.id, "canais": ["whatsapp", "push"]}]
+    base["destinatarios"] = [{"user_id": c.kewyn.id, "canais": ["telegram"]}]
     base.update(mudar)
     return base
 

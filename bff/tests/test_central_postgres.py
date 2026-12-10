@@ -69,15 +69,15 @@ def dados(banco):
         db.add(g1)
         db.commit()
         cfg = config.rascunho()
-        cfg["destinatarios"] = [{"user_id": g1.id, "canais": ["whatsapp"]}]
+        cfg["destinatarios"] = [{"user_id": g1.id, "canais": ["telegram"]}]
         g = versoes.criar(db, emp.id, g1, cfg, "primeiro rascunho")
         versoes.nova_versao(db, g, g1, {**cfg, "ligado": True}, "ligar para o teste", base=1)
         db.execute(text("INSERT INTO gs_central_envios (gatilho_id, versao_id, empresa_id, agendado_para, "
-                        "destinatario_id, estado) VALUES (:g, :v, :e, now(), :u, 'enviado')"),
+                        "destinatario_id, canal, estado) VALUES (:g, :v, :e, now(), :u, 'telegram', 'enviado')"),
                    {"g": g.id, "v": g.versao_atual_id, "e": emp.id, "u": g1.id})
         envio = db.execute(text("SELECT id FROM gs_central_envios")).scalar()
         db.execute(text("INSERT INTO gs_central_tentativas (envio_id, n, fase, canal, em) "
-                        "VALUES (:e, 1, 'iniciada', 'push', now())"), {"e": envio})
+                        "VALUES (:e, 1, 'iniciada', 'telegram', now())"), {"e": envio})
         db.commit()
         ids = {"empresa": emp.id, "user": g1.id, "gatilho": g.id}
     yield motor, Sessao, ids
@@ -165,3 +165,11 @@ def test_downgrade_e_upgrade_de_novo_limpos(banco, dados):
         funcao = c.execute(text("SELECT count(*) FROM pg_proc WHERE proname = 'gs_so_acrescimo'")).scalar()
     assert tabelas == set() and funcao == 0
     _alembic(banco, "upgrade", "head")
+
+
+def test_a_migracao_semeia_os_canais_so_o_telegram_ligado(banco):
+    motor = create_engine(banco)
+    with motor.connect() as c:
+        linhas = dict(c.execute(text("SELECT chave, habilitado FROM gs_central_canais")).all())
+    motor.dispose()
+    assert linhas == {"telegram": True, "whatsapp": False, "email": False, "sms": False, "push": False}

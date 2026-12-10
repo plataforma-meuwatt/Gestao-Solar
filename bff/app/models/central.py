@@ -13,8 +13,10 @@ mensagem, liga/desliga e o histórico de cada envio. Cinco regras que o desenho 
 * **A auditoria é uma cadeia de hash por empresa** (`hash` = sha256 do anterior + a linha canônica), com a única
   `(empresa_id, hash_anterior)`: duas gravações ao mesmo tempo não bifurcam a cadeia (a segunda bate na única e relê
   o fim). O dono do banco ainda pode apagar o trigger; a cadeia torna a adulteração DETECTÁVEL.
-* **Um envio por (gatilho, horário agendado, destinatário)** — a única de `gs_central_envios` é o que impede o mesmo
-  horário de sair duas vezes, com reinício, deploy (o antigo e o novo de pé) ou dois processos.
+* **Um envio por (gatilho, horário agendado, destinatário, canal)** — a única de `gs_central_envios` é o que impede o
+  mesmo horário de sair duas vezes pelo mesmo canal, com reinício, deploy (o antigo e o novo de pé) ou dois processos.
+* **Os canais são DADO** (`gs_central_canais`): Telegram, WhatsApp, e-mail, SMS e push, cada um com liga/desliga e o
+  motivo de estar indisponível. O canal desligado não manda: o envio dele fica `sem_canal`, visível na tela.
 * **Uma tentativa é DUAS linhas** (`fase` `iniciada` e `desfecho`): o processo que morre no meio deixa a `iniciada`
   sem o desfecho, e a volta seguinte sabe que PODE ter saído (WhatsApp: repete com a mesma chave de idempotência e o
   gateway devolve o da primeira; push: `incerto`, sem repetir).
@@ -113,7 +115,7 @@ class CentralEnvio(Base):
     """Um horário agendado para UM destinatário. A única é o que impede duplicar."""
 
     __tablename__ = "gs_central_envios"
-    __table_args__ = (UniqueConstraint("gatilho_id", "agendado_para", "destinatario_id",
+    __table_args__ = (UniqueConstraint("gatilho_id", "agendado_para", "destinatario_id", "canal",
                                        name="uq_gs_central_envio"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -123,10 +125,12 @@ class CentralEnvio(Base):
     empresa_id: Mapped[int] = mapped_column(ForeignKey("gs_empresas.id"), index=True)
     agendado_para: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     destinatario_id: Mapped[int] = mapped_column(ForeignKey("gs_users.id"), index=True)
+    #: telegram | whatsapp | email | sms | push (a chave de `gs_central_canais`)
+    canal: Mapped[str] = mapped_column(String(20))
     #: O "Testar" da tela: manda só a um destinatário, na hora do pedido.
     teste: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     #: agendado | enviando | a_tentar | enviado | entregue | lido | adiado | entregue_na_conversa | venceu | falhou |
-    #: perdido | descartado | incerto | cancelado
+    #: perdido | descartado | sem_canal | incerto | cancelado
     estado: Mapped[str] = mapped_column(String(30), index=True)
     atrasado: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     atraso_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -141,7 +145,7 @@ class CentralEnvio(Base):
     tentativas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     #: Cada "Reenviar" da tela dá UMA tentativa a mais além do teto da versão.
     reenvios: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    #: whatsapp_texto | whatsapp_modelo | push | conversa
+    #: Como saiu: telegram | whatsapp_texto | whatsapp_modelo | push | email | sms | conversa
     canal_final: Mapped[str | None] = mapped_column(String(30), nullable=True)
     #: O modelo da Meta saiu e o texto inteiro espera a pessoa responder (sai antes da resposta do bot, até o teto).
     detalhe_pendente: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -165,14 +169,49 @@ class CentralTentativa(Base):
     n: Mapped[int] = mapped_column(Integer)
     #: iniciada | desfecho
     fase: Mapped[str] = mapped_column(String(10))
-    #: whatsapp_texto | whatsapp_modelo | push | conversa
+    #: telegram | whatsapp_texto | whatsapp_modelo | push | email | sms | conversa
     canal: Mapped[str] = mapped_column(String(30))
     em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     #: (no desfecho) aceita | recusada | erro_transitorio | erro_permanente | barrada_trava | incerta
     resultado: Mapped[str | None] = mapped_column(String(30), nullable=True)
     erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: O id que o canal devolveu ao aceitar (o `wamid` da Meta, o `message_id` do Telegram).
     wamid: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notificacao_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class CentralCanal(Base):
+    """Um canal de envio, como DADO: liga/desliga e o motivo de estar indisponível. O adaptador de cada um mora em
+    `services/central/canais.py`; o que liga é esta linha (o administrador da plataforma, no adm-gs). `cursor` e
+    `rodando_ate` são do Telegram: o `offset` do `getUpdates` e a trava de quem lê."""
+
+    __tablename__ = "gs_central_canais"
+
+    chave: Mapped[str] = mapped_column(String(20), primary_key=True)
+    nome: Mapped[str] = mapped_column(String(60))
+    habilitado: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    #: Por que está desligado (a tela mostra): "aguarda a aprovação do modelo na Meta", "sem provedor de SMS"…
+    motivo: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ordem: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    cursor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rodando_ate: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    atualizado_por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id"), nullable=True)
+
+
+class CentralTelegram(Base):
+    """O Telegram de UMA conta do GS: o `chat_id` gravado quando a pessoa abre o link `t.me/<bot>?start=<código>` e
+    o bot lê o `/start` (por `getUpdates`). O código é de uso único, vale 30 min e só o hash fica aqui."""
+
+    __tablename__ = "gs_central_telegram"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("gs_users.id"), primary_key=True)
+    chat_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    nome_no_telegram: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    vinculado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    codigo_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    codigo_expira_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    codigo_por_id: Mapped[int | None] = mapped_column(ForeignKey("gs_users.id"), nullable=True)
 
 
 class CentralPermissao(Base):

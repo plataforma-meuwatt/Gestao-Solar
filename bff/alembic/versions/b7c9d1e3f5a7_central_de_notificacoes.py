@@ -1,6 +1,7 @@
 """GS: a Central de notificações de automação (plano `docs/planos/2026-12-10-central-de-notificacoes.md`, 10/12/2026).
 
-Aditiva: nascem seis tabelas, vazias. NENHUM gatilho nasce aqui (o primeiro nasce pela tela, desligado e sem
+Aditiva: nascem oito tabelas. A de canais nasce com os cinco canais (Telegram HABILITADO; WhatsApp, e-mail, SMS e
+push DESLIGADOS, cada um com o motivo, até o Renan ligar); as outras, vazias. NENHUM gatilho nasce aqui (o primeiro nasce pela tela, desligado e sem
 destinatários: a migração não sabe o id da empresa nem das contas, e um gatilho semeado às cegas mandaria mensagem a
 quem ninguém confirmou).
 
@@ -25,6 +26,17 @@ depends_on = None
 
 #: As tabelas que só aceitam INSERT.
 SO_ACRESCIMO = ("gs_central_versoes", "gs_central_auditoria", "gs_central_tentativas")
+#: Os canais, como DADO (o Renan, 10/12/2026: só o Telegram ligado por enquanto). A migração só INSERE o que falta:
+#: rodar de novo não religa o que alguém desligou.
+CANAIS = (
+    ("telegram", "Telegram", True, None, 1),
+    ("whatsapp", "WhatsApp (Meta)", False,
+     "Desligado até o Renan ligar. Fora da janela de 24 h precisa de modelo aprovado na Meta (nenhum criado).", 2),
+    ("email", "E-mail", False,
+     "Desligado até o Renan ligar: falta a caixa sistema@gestao.solar (Mailcow) nas variáveis GS_SMTP_* da API.", 3),
+    ("sms", "SMS", False, "Indisponível: não há provedor de SMS contratado.", 4),
+    ("push", "Aplicativo (push)", False, "Desligado até o Renan ligar.", 5),
+)
 
 
 def _tz():
@@ -112,6 +124,7 @@ def upgrade() -> None:
             sa.Column("empresa_id", sa.Integer(), sa.ForeignKey("gs_empresas.id"), nullable=False),
             sa.Column("agendado_para", _tz(), nullable=False),
             sa.Column("destinatario_id", sa.Integer(), sa.ForeignKey("gs_users.id"), nullable=False),
+            sa.Column("canal", sa.String(20), nullable=False),
             sa.Column("teste", sa.Boolean(), nullable=False, server_default=sa.false()),
             sa.Column("estado", sa.String(30), nullable=False),
             sa.Column("atrasado", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -132,7 +145,7 @@ def upgrade() -> None:
             sa.Column("erro", sa.Text(), nullable=True),
             sa.Column("criado_em", _tz(), server_default=sa.func.now(), nullable=False),
             sa.Column("atualizado_em", _tz(), nullable=True),
-            sa.UniqueConstraint("gatilho_id", "agendado_para", "destinatario_id", name="uq_gs_central_envio"),
+            sa.UniqueConstraint("gatilho_id", "agendado_para", "destinatario_id", "canal", name="uq_gs_central_envio"),
         )
         for col in ("gatilho_id", "empresa_id", "agendado_para", "destinatario_id", "estado",
                     "proxima_tentativa_em", "notificacao_id"):
@@ -167,6 +180,37 @@ def upgrade() -> None:
         op.create_index("ix_gs_central_permissoes_user_id", "gs_central_permissoes", ["user_id"])
         op.create_index("ix_gs_central_permissoes_empresa_id", "gs_central_permissoes", ["empresa_id"])
 
+    if "gs_central_canais" not in ja:
+        op.create_table(
+            "gs_central_canais",
+            sa.Column("chave", sa.String(20), primary_key=True),
+            sa.Column("nome", sa.String(60), nullable=False),
+            sa.Column("habilitado", sa.Boolean(), nullable=False, server_default=sa.false()),
+            sa.Column("motivo", sa.Text(), nullable=True),
+            sa.Column("ordem", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("cursor", sa.Integer(), nullable=True),
+            sa.Column("rodando_ate", _tz(), nullable=True),
+            sa.Column("atualizado_em", _tz(), nullable=True),
+            sa.Column("atualizado_por_id", sa.Integer(), sa.ForeignKey("gs_users.id"), nullable=True),
+        )
+    existentes = set(conexao.execute(sa.text("SELECT chave FROM gs_central_canais")).scalars().all())
+    for chave, nome, habilitado, motivo, ordem in CANAIS:
+        if chave not in existentes:
+            conexao.execute(sa.text("INSERT INTO gs_central_canais (chave, nome, habilitado, motivo, ordem) "
+                                    "VALUES (:c, :n, :h, :m, :o)"),
+                            {"c": chave, "n": nome, "h": habilitado, "m": motivo, "o": ordem})
+    if "gs_central_telegram" not in ja:
+        op.create_table(
+            "gs_central_telegram",
+            sa.Column("user_id", sa.Integer(), sa.ForeignKey("gs_users.id"), primary_key=True),
+            sa.Column("chat_id", sa.String(40), nullable=True),
+            sa.Column("nome_no_telegram", sa.String(120), nullable=True),
+            sa.Column("vinculado_em", _tz(), nullable=True),
+            sa.Column("codigo_hash", sa.String(64), nullable=True, unique=True),
+            sa.Column("codigo_expira_em", _tz(), nullable=True),
+            sa.Column("codigo_por_id", sa.Integer(), sa.ForeignKey("gs_users.id"), nullable=True),
+        )
+
     if conexao.dialect.name == "postgresql":
         op.execute("""
             CREATE OR REPLACE FUNCTION gs_so_acrescimo() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -191,6 +235,6 @@ def downgrade() -> None:
             op.execute(f"DROP TRIGGER IF EXISTS {tabela}_sem_truncate ON {tabela}")
         op.execute("DROP FUNCTION IF EXISTS gs_so_acrescimo()")
         op.execute("ALTER TABLE gs_central_gatilhos DROP CONSTRAINT IF EXISTS fk_gs_central_gatilhos_versao_atual")
-    for tabela in ("gs_central_permissoes", "gs_central_tentativas", "gs_central_envios", "gs_central_auditoria",
+    for tabela in ("gs_central_telegram", "gs_central_canais", "gs_central_permissoes", "gs_central_tentativas", "gs_central_envios", "gs_central_auditoria",
                    "gs_central_versoes", "gs_central_gatilhos"):
         op.drop_table(tabela)

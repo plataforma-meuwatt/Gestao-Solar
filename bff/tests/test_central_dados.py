@@ -70,7 +70,7 @@ def test_destinatario_e_usina_de_outra_empresa_sao_recusados(db, c):
                       apoio.cfg(c, destinatarios=[{"user_id": c.gerente_outra.id, "canais": ["whatsapp"]}]), "teste x")
     with pytest.raises(config.ConfigInvalida, match="não são desta empresa"):
         versoes.criar(db, c.empresa.id, c.gerente, apoio.cfg(c, escopo={"usinas": [c.usina_outra.id]}), "teste x")
-    with pytest.raises(config.ConfigInvalida, match="E-mail"):
+    with pytest.raises(config.ConfigInvalida, match="E-mail está desligado"):
         versoes.criar(db, c.empresa.id, c.gerente,
                       apoio.cfg(c, destinatarios=[{"user_id": c.kewyn.id, "canais": ["email"]}]), "teste x")
     c.kewyn.ativo = False
@@ -100,9 +100,9 @@ def test_desligar_cancela_so_o_que_nao_comecou(db, c):
     v2 = versoes.nova_versao(db, g, c.gerente, apoio.cfg(c, ligado=True), "ligar", base=1)
     agora = datetime(2026, 12, 10, 11, 0, tzinfo=UTC)
     novo = CentralEnvio(gatilho_id=g.id, versao_id=v2.id, empresa_id=c.empresa.id, agendado_para=agora,
-                        destinatario_id=c.kewyn.id, estado="agendado")
+                        destinatario_id=c.kewyn.id, canal="telegram", estado="agendado")
     tentando = CentralEnvio(gatilho_id=g.id, versao_id=v2.id, empresa_id=c.empresa.id, agendado_para=agora,
-                            destinatario_id=c.gerente.id, estado="a_tentar", tentativas=1)
+                            destinatario_id=c.gerente.id, canal="telegram", estado="a_tentar", tentativas=1)
     db.add_all([novo, tentando])
     db.commit()
     versoes.nova_versao(db, g, c.gerente, apoio.cfg(c, ligado=False), "desligar", base=2)
@@ -125,7 +125,7 @@ def test_a_cadeia_acusa_a_linha_adulterada(db, c):
 
 def test_a_cadeia_e_por_empresa(db, c):
     versoes.criar(db, c.empresa.id, c.gerente, apoio.cfg(c), "primeiro rascunho")
-    outro = apoio.cfg(c, destinatarios=[{"user_id": c.gerente_outra.id, "canais": ["push"]}],
+    outro = apoio.cfg(c, destinatarios=[{"user_id": c.gerente_outra.id, "canais": ["telegram"]}],
                       escopo={"todas": True, "menos": []})
     versoes.criar(db, c.outra.id, c.gerente_outra, outro, "da outra empresa")
     hashes = db.scalars(select(CentralAuditoria.hash_anterior)).all()

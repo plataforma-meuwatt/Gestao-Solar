@@ -121,6 +121,13 @@ class Settings(BaseSettings):
     gs_smtp_usuario: str = ""
     gs_smtp_senha: str = ""
     gs_smtp_remetente: str = ""
+    #: O bot de Telegram da Central de notificações (`services/central/canais.py`). O TOKEN vem do cofre (item proposto
+    #: `telegram-gestaosolar-bot`) para a variável GS_TELEGRAM_BOT_TOKEN do Coolify: nunca no `.env` versionado, nunca
+    #: em log nem tela. Vazio = o canal Telegram fica "sem canal" com o motivo. `GS_TELEGRAM_API_URL` só muda nos
+    #: testes (um servidor HTTP falso local); `GS_TELEGRAM_BOT_NOME` (sem @) evita o `getMe` para montar o link.
+    gs_telegram_bot_token: str = ""
+    gs_telegram_api_url: str = "https://api.telegram.org"
+    gs_telegram_bot_nome: str = ""
     #: O SITE do meuPlano, que não é o endereço da API dele. Usado para mandar o cliente
     #: direto para lá, já logado, a partir do portal. `meuplano.meuwatt.com.br` morreu com o
     #: Railway (23/10/2026: o DNS ainda aponta para lá, "Application not found").
