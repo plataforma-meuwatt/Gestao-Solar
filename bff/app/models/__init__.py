@@ -15,6 +15,7 @@ from app.models.acesso import AcessoGS
 from app.models.conversa_whatsapp import ConversaWhatsapp, RegistroBot
 from app.models.empresa import Empresa, MembroDaEmpresa, Proprietaria
 from app.models.caixa_pessoal import LigacaoDaCaixa
+from app.models.ensino_wiki import EnsinoWiki
 from app.models.fluxo_paradas import FluxoParadas
 from app.models.ia_origem import (IaAuditoria, IaConfig, IaConsumidor, IaEscolha, IaPerfil, IaPermissao, IaSaude,
                                   IaSaudeEvento)
@@ -62,6 +63,7 @@ __all__ = [
     "Empresa",
     "MembroDaEmpresa",
     "RegistroBot",
+    "EnsinoWiki",
     "FluxoParadas",
     "LigacaoDaCaixa",
     "Pessoa",

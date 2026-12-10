@@ -40,6 +40,7 @@ from app.models.user import Perfil, User
 from app.services import assistente_geracao as ger
 from app.services import assistente_cadastro as cad
 from app.services import assistente_fotos as fotos
+from app.services import assistente_wiki as wiki
 from app.services import assistente_zelador as zelador
 from app.services import assistente_pdf as pdf
 from app.services import esqueci_a_senha
@@ -482,7 +483,7 @@ FERRAMENTAS = {**ger.FERRAMENTAS, "manutencao": (manutencao, _MANUTENCAO),
                "lugares_da_equipe": (local.lugares_da_equipe, local.FERRAMENTA_LISTA_LUGARES),
                **helper.FERRAMENTAS, **cad.FERRAMENTAS,
                **par.FERRAMENTAS, **mg.FERRAMENTAS, **campo.FERRAMENTAS, **tv.FERRAMENTAS, **auto_bot.FERRAMENTAS,
-               **caixa_bot.FERRAMENTAS, **aviso_cliente.FERRAMENTAS}
+               **caixa_bot.FERRAMENTAS, **aviso_cliente.FERRAMENTAS, **wiki.FERRAMENTAS}
 
 
 #: Mensagem mais velha que isto não é respondida (fica no log como `atrasada`).
@@ -1013,6 +1014,8 @@ def permitidas(user) -> list[str]:
     if "bot_meuplano" in ativo:
         nomes += ["manutencao", "relatorio_da_os", "informacoes_do_relatorio", "anexar_fotos", "minha_os_atual", "assinar_pdf",
                   "gravar_coordenada", "lugar_da_localizacao", "avaliar_lugar", "lugares_da_equipe", "local_da_usina", "relatorio_sem_cadastro", "alterar_relatorio", "os_sem_cadastro"]
+        if wiki.disponivel(user):                            # ENSINAR O BOT: só a equipe da O&M (10/12/2026)
+            nomes.append("ensinar_bot")
     if user.perfil == Perfil.GESTOR_EMPRESA:               # avisar o cliente que a equipe chegou/terminou (05/12/2026)
         nomes += list(aviso_cliente.FERRAMENTAS)
     if "bot_helper" in ativo and helper.configurado():
@@ -1166,6 +1169,12 @@ de memória.
   → `assinar_pdf`. CONTA DE ENERGIA (fatura da distribuidora: Elektro, CEMIG…) para ler, conferir, lançar ou salvar →
   `conta_de_energia`, com a usina se ela disse (o sistema manda a prova e propõe salvar no meuWatt com o Sim). Sem
   pedido junto, pergunte o que fazer com ele.
+- ENSINAR O BOT: pedido explícito de guardar um aprendizado ou PROCEDIMENTO no wiki («ensina o bot: …», «aprenda
+  isso», «salva no wiki», «registra o procedimento») → `ensinar_bot` (se você a tem), com título e estrutura SÓ com o
+  que a pessoa disse, e os nomes de tipo/família/modelo/usina como ela disse. Fotos, vídeos, «[📎 arquivo…]» e links
+  da mensagem vão junto sozinhos. O sistema manda a prova com os botões. Nota curta de uma usina continua
+  `manutencao`; PERGUNTA sobre um procedimento ("como programo a SKC?") também é `manutencao` (o wiki validado está
+  lá). «[📎 arquivo «nome» recebido…]» sem pedido de ensinar: pergunte o que fazer com ele.
 - «[👤 contato compartilhado: nome · telefone…]» = a pessoa mandou um contato pelo botão do WhatsApp: são os dados de
   quem ela chama de "este contato". Siga a regra de sempre para o pedido e use o nome, o telefone e o e-mail EXATOS
   dele. Sem pedido junto, pergunte o que fazer com o contato.
@@ -1259,7 +1268,7 @@ FONTE_DO_MODULO = {"assistente_geracao": "meuWatt", "assistente_series": "meuWat
                    "assistente_campo": "meuPlano", "assistente_helper": "helper", "assistente_meuguarda": "meuGuarda",
                    "assistente_termovision": "TermoVision", "assistente_automacoes": "Gestão Solar",
                    "assistente_cadastro": "Gestão Solar", "assistente_mapa": "mapa da usina no Gestão Solar",
-                   "assistente_caixa": "a sua caixa do WhatsApp"}
+                   "assistente_caixa": "a sua caixa do WhatsApp", "assistente_wiki": "meuPlano"}
 FONTE_DA_FERRAMENTA = {"gemeo": "gêmeo digital do meuWatt", "gemeo_dia": "gêmeo digital do meuWatt",
                        "gemeo_regua": "gêmeo digital do meuWatt", "gemeo_config": "gêmeo digital do meuWatt",
                        "formulario_de_cadastro": None, "procurar_consulta": None}
@@ -1560,6 +1569,8 @@ async def atender(evento: dict) -> None:
         fotos.guardar(evento.get("telefone") or ("+" + evento.get("wa_id", "")), evento)
     if pdf.e_pdf(evento) and not da_fila:                  # o "assina" que vem logo depois já acha o PDF
         pdf.guardar(evento.get("telefone") or ("+" + evento.get("wa_id", "")), evento)
+    if wiki.e_arquivo(evento) and not da_fila:             # ZIP, RAR, Word, PDF: o "ensina o bot" que vem depois os acha
+        wiki.guardar(evento.get("telefone") or ("+" + evento.get("wa_id", "")), evento)
     # Quando entrou na fila: a senha que chegou antes de o resumo da ação sair não vale.
     texto = (evento.get("texto") or "").strip()
     item = {"juntavel": fotos.e_foto(evento) or pdf.e_pdf(evento) or evento.get("tipo") == "contacts" or (
@@ -2137,6 +2148,21 @@ async def _atender(evento: dict) -> None:
                        ferramentas=["classificar_paradas"], inicio=inicio, em=enviada,
                        erro=None if saiu else "A resposta da classificação de paradas não saiu pelo gateway.")
             return
+        # ENSINAR O BOT (`assistente_wiki`): o toque `wk:` (a prova "Está certo?") e a resposta ao passo aberto (o
+        # título novo, a classificação). Antes do "botão de resumo antigo", como o `pc:`.
+        texto_ensino = None if analise.pura or helper.PENDENTES.get(user.id) is not None else (
+            (seguro or "").removeprefix("🎙️ ") or None)    # a senha e o Sim de uma ação nunca viram título
+        ensino = await wiki.tratar(db, user, telefone, evento, texto_ensino)
+        if ensino is not None and ensino[0] == "saidas":
+            fim.set()
+            saiu = await par.enviar(telefone, ensino[1], guardar=lambda t: _guardado(t, []))
+            _registrar(db, telefone, user, "respondeu" if saiu else "erro",
+                       pergunta=("🔘 " if evento.get("botao") else "") + (seguro or "[botão]"),
+                       resposta=wiki.texto_de(ensino[1]), ferramentas=["ensinar_bot"], inicio=inicio, em=enviada,
+                       erro=None if saiu else "A resposta do ensino não saiu pelo gateway.")
+            return
+        if ensino is not None:                             # a correção do texto: vai à IA com a marca e o original
+            texto = seguro = pergunta = ensino[1]
         if (resp := await zelador.responder(db, user, telefone, evento, seguro)) is not None:
             # o zelador: o botão, "acabei", "agora é depois"… (`assistente_zelador`, 08/12/2026)
             fim.set()
@@ -2231,6 +2257,15 @@ async def _atender(evento: dict) -> None:
                 f["legenda"] = pdf.sem_o_pin(user.id, f["legenda"])
         if texto:
             seguro = await local.do_link(telefone, seguro)   # o link do Google Maps vira a localização, lida pelo sistema
+        if not texto and wiki.e_arquivo(evento) and wiki.disponivel(user):
+            if str((evento.get("midia") or {}).get("legenda") or "").strip():
+                texto = seguro = pergunta = wiki.mensagem(evento)   # a IA lê só que chegou (e a legenda)
+            else:
+                aviso = wiki.sem_pedido(evento)
+                await _texto(telefone, aviso + nota)
+                _registrar(db, telefone, user, "sem_texto", pergunta=f"[📎 {(evento.get('midia') or {}).get('nome')}]",
+                           resposta=aviso, em=enviada)
+                return
         if not texto:
             nome = (evento.get("midia") or {}).get("nome")
             aviso = (f"Recebi o arquivo «{nome}», mas pelo WhatsApp eu ainda não abro esse tipo de arquivo (de PDF, eu "
@@ -2319,7 +2354,8 @@ async def _atender(evento: dict) -> None:
                     return await juntar()
             n = _do_pedido(historico)
             ctx = ger.Contexto(db=db, user=user, telefone=telefone, historico=_para_fora(historico[:-n], revelados),
-                               pedido="\n".join(str(m.get("content") or "") for m in historico[-n:]))
+                               pedido="\n".join(str(m.get("content") or "") for m in historico[-n:]),
+                               mensagem_id=evento.get("id"))
             await ger.preparar(ctx)
             if cadastro_dados is not None:
                 resposta = await cad.pelo_formulario(ctx, cadastro_dados)

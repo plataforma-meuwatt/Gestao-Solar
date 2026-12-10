@@ -817,6 +817,47 @@ class MeuPlanoClient:
                             data={"description": descricao})
         return r.json()
 
+    # ------------------------------------------------------------------ ENSINAR O BOT (wiki central, 10/12/2026)
+    async def wiki_regras(self) -> dict[str, Any]:
+        """Os tipos aceitos, o teto de cada um e o máximo de anexos por página (o DADO `wiki_ensino` de lá)."""
+        return (await self._req("GET", "/api/v1/meuacesso/wiki/ensino/regras")).json()
+
+    async def wiki_ensinar(self, corpo: dict[str, Any]) -> dict[str, Any]:
+        """Cria o RASCUNHO (fora do índice da IA): título, estrutura, o original, os nomes da classificação."""
+        return (await self._req("POST", "/api/v1/meuacesso/wiki/ensinar", json=corpo, timeout=60)).json()
+
+    async def wiki_pagina(self, wiki_id: int) -> dict[str, Any]:
+        return (await self._req("GET", f"/api/v1/meuacesso/wiki/general/{int(wiki_id)}")).json()
+
+    async def wiki_alterar(self, wiki_id: int, corpo: dict[str, Any]) -> dict[str, Any]:
+        """A correção do título ou do texto (com `canal` e `motivo`: vira versão, com a trava de segredo)."""
+        return (await self._req("PATCH", f"/api/v1/meuacesso/wiki/general/{int(wiki_id)}", json=corpo,
+                                timeout=60)).json()
+
+    async def wiki_classificar(self, wiki_id: int, corpo: dict[str, Any]) -> dict[str, Any]:
+        """`{nomes}` (de novo) ou `{campo, id}` (a opção tocada)."""
+        return (await self._req("POST", f"/api/v1/meuacesso/wiki/general/{int(wiki_id)}/classificar",
+                                json=corpo)).json()
+
+    async def wiki_validar(self, wiki_id: int) -> dict[str, Any]:
+        return (await self._req("POST", f"/api/v1/meuacesso/wiki/general/{int(wiki_id)}/validar")).json()
+
+    async def wiki_descartar(self, wiki_id: int) -> dict[str, Any]:
+        return (await self._req("POST", f"/api/v1/meuacesso/wiki/general/{int(wiki_id)}/descartar")).json()
+
+    async def wiki_anexar(self, wiki_id: int, nome: str, conteudo: bytes, tipo: str | None,
+                          legenda: str | None) -> dict[str, Any]:
+        """O arquivo como veio do WhatsApp: lá o tipo é decidido pelos bytes (o `tipo` daqui só serve para recusar)."""
+        r = await self._req("POST", f"/api/v1/meuacesso/wiki/general/{int(wiki_id)}/anexos", timeout=180,
+                            files={"file": (nome, conteudo, tipo or "application/octet-stream")},
+                            data={"legenda": legenda or "", "canal": "whatsapp"})
+        return r.json()
+
+    async def wiki_link(self, wiki_id: int, url: str, legenda: str | None = None) -> dict[str, Any]:
+        """O link guardado como texto (lá ninguém o busca)."""
+        return (await self._req("POST", f"/api/v1/meuacesso/wiki/general/{int(wiki_id)}/links",
+                                json={"url": url, "legenda": legenda, "canal": "whatsapp"})).json()
+
     async def foto_do_zelador(self, usina_id: int, nome: str, conteudo: bytes, tipo: str | None,
                               legenda: str, servico: str, momento: str | None) -> dict[str, Any]:
         """A foto do zelador autônomo: lá acha a OS aberta dele na usina daquele serviço (`rocada` | `veneno`), ou abre

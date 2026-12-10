@@ -428,3 +428,58 @@ Gestão Solar:
 - (h) Testes e verificação real: suítes verdes nos dois repositórios, roteiro §9 executado sem tocar produção.
 - (i) Simples para operador leigo: no máximo 3 mensagens do bot até a prova; frases sem jargão; limites ditos em números.
 - (j) Não quebra o que existe: anexar foto em tarefa, assinar PDF, nota de usina, banco de perguntas inteiro no branch.
+
+## 15. Estado da entrega (10/12/2026)
+
+Regra nova do dono para esta entrega: sem revisor e sem rodadas. Os critérios do §14 não foram pontuados. Valeram os
+testes automatizados, uma conferência real LOCAL e o push. Por isso as perguntas do §12 receberam a resposta mais
+conservadora, valendo até o Renan responder.
+
+**Decisões provisórias** (ainda sem resposta do Renan; o código segue cada uma):
+
+- **P1.** A prova vai só a quem mandou. Não há quiz nem segundo validador: o «Está certo» do autor valida.
+- **P2.** Dono de usina não ensina. A ferramenta `ensinar_bot` só existe para `gestor_empresa` e `tecnico`
+  (`assistente_wiki.PERFIS`).
+- **P3.** A classificação tenta, nesta ordem: família de modelo do catálogo, modelo dentro dela, tipo, usina e
+  equipamento. Quando só a família ou o tipo é certo, a página fica com "MODELO 1 (genérico), a confirmar".
+- **P5.** Não há antivírus. ZIP e RAR são guardados sem abrir e levam o selo `sem_antivirus`. O tipo é decidido pelos
+  bytes; executável, script, HTML e SVG são recusados.
+- **P6.** O rascunho é visto pelo autor e pela equipe (o wiki central da empresa, com o selo «Rascunho») e fica fora
+  do índice da IA (`document_index.resolve_ref`).
+- **P7.** Mudar no site uma página validada não a devolve a rascunho. A mudança vira uma versão nova
+  (`editado_no_site`).
+- **P8.** A nota curta de usina continua na `manutencao` (`anotar_wiki_usina`). O prompt separa os dois casos.
+- **P9.** O áudio original não é guardado. Fica a transcrição, marcada "(enviado por áudio, transcrito)".
+- **P10.** O conhecimento é da EMPRESA de quem ensina (`owner_do_create`).
+
+**Entregue:**
+
+- **meuPlano** (migração `zz121wik0ensino0`):
+  - colunas novas no `general_wiki`;
+  - `general_wiki_versoes`, preenchida por um listener que grava toda criação e toda mudança;
+  - `general_wiki_anexos`;
+  - os tetos por tipo em `business_settings.wiki_ensino`;
+  - as rotas `/wiki/ensinar`, `/wiki/general/{id}` (com `versoes`, `classificar`, `validar`, `descartar`, `anexos` e
+    `links`) e `/wiki/ensino/regras`;
+  - a tela `/wiki/geral/:id`.
+- **GS:**
+  - `assistente_wiki.py`, com a ferramenta, a conferência de fidelidade e a prova com os botões
+    `wk:<tok>:…` (corrigir título, classificação ou texto; descartar);
+  - `gs_wiki_ensinos`, com o estado cifrado e validade de 12 h;
+  - o arquivo que não é foto nem PDF passou a ser guardado na chegada;
+  - as rotas novas do cliente entraram na sonda.
+- **Conferência real local:**
+  - o router do wiki do meuPlano rodou contra um Postgres 17 local, com a migração desfeita e refeita sobre uma página
+    antiga, que ficou `validado`;
+  - o turno do bot do GS rodou com o `MeuPlanoClient` de verdade, usando uma foto, um ZIP, um ZIP disfarçado de
+    `.jpg` (recusado, com a frase) e um arquivo grande (falha do gateway, dita na prova);
+  - o caminho foi rascunho → corrigir título → Está certo → validado, com 6 versões gravadas.
+  - Produção e os `.env` não foram tocados.
+
+**Pendente:**
+
+- o link de envio para arquivo maior que 16 MB (`general_wiki_envios` e a página pública de upload, P4);
+- o ClamAV;
+- o "wiki efetivo" do equipamento, que somaria família, modelo e equipamento na resposta;
+- anexar um arquivo novo a um ensino já aberto (hoje só vai o que chegou antes do pedido);
+- o banco de perguntas (`testes-ia/testar.sh --banco` ou a bancada) no branch, com os casos de "ensina o bot".

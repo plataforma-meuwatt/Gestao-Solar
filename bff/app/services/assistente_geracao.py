@@ -87,6 +87,8 @@ class Contexto:
     #: da resposta, escrita pelo SISTEMA (o dono, 02/12/2026: "toda resposta do bot mostre a fonte da informação e o
     #: horário da coleta")
     fontes: list = field(default_factory=list)
+    #: o id da mensagem no gateway (a origem da página que o "ensinar o bot" grava no wiki)
+    mensagem_id: Any = None
 
 
 #: A lista de usinas do meuWatt de cada pessoa, por 5 min — ela era pedida a cada "oi".

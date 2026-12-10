@@ -616,6 +616,29 @@ vai ter memória e instruções, por usuário". O plano (fases, perguntas e padr
   "Comandar equipamento não está liberado para você. Peça ao gerente da O&M (oem-gs › Bot do WhatsApp)". No banco de
   perguntas, o campo `diz` confere um trecho da RESPOSTA (`testes-ia/rodar.py`), além da ferramenta.
 
+### Ensinar o bot: o procedimento vira página do wiki do meuPlano (10/12/2026)
+
+Plano e decisões provisórias: `docs/planos/2026-12-10-ensinar-o-bot-wiki.md`, §15. O pedido explícito ("ensina o bot:
+…", "salva no wiki") chama `ensinar_bot` (`services/assistente_wiki.py`), que só a equipe da O&M tem (`PERFIS`); o
+dono de usina não ensina.
+
+- **A IA dá o título e a estrutura, e o CÓDIGO confere** (`fiel`): número, sigla e nome próprio da estrutura têm de
+  estar no original. Se faltar algum, a estrutura é refeita uma vez; na segunda falha, grava só o original.
+- **A página nasce RASCUNHO** com o token PRÓPRIO da pessoa (`so_proprio`), levando o autor, o canal, a origem
+  (`gs:wa:<id>`) e o texto original inteiro. Rascunho fica fora do índice da IA do meuPlano.
+- **Os anexos** vão para a página:
+  - fotos e vídeos (`assistente_fotos`);
+  - arquivos guardados na chegada (`wiki.guardar`; o PDF só quando o pedido o cita);
+  - os links do texto.
+  - O tipo e o teto são decididos LÁ, pelos bytes. O que não entrou aparece na prova com o motivo.
+- **A prova é montada pelo código** a partir da página RELIDA, com os botões `wk:<tok>:ok|corrigir|descartar`. O
+  `tok` muda a cada passo, e botão velho não faz nada. «Está certo» VALIDA e indexa. Corrigir aceita título,
+  classificação ou texto; o texto volta à IA com o original.
+- **O estado** mora em `gs_wiki_ensinos`: cifrado, um por pessoa, 12 h. Ali fica o texto, nunca a página. Com o
+  meuPlano fora do ar, o texto é guardado e «tentar de novo» recupera.
+- **O gancho** é `wiki.tratar`, chamado em `_atender` antes do zelador e do "botão de resumo antigo".
+- **Pendente:** arquivo de mais de 16 MB (link de envio), antivírus e o banco de perguntas com os casos novos.
+
 ### O GS é o autenticador da família, e guarda cada acesso (Plano Casa GS, 24/11/2026)
 
 O dono: "GS é o pai, é o autenticador" e "o GS é o detentor dos acessos, quero que ele tenha a auditoria completa dos
