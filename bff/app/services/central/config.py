@@ -25,7 +25,7 @@ CONTEUDOS = {"status_usinas": "Status das usinas"}
 #: parâmetro → (padrão, mínimo, máximo, o que é)
 PARAMETROS = {
     "frescor_min": (20, 5, 120, "Dado mais velho que isto não diz se a usina gera (min)"),
-    "teto_atraso_min": (60, 5, 60, "Depois disto, o horário não sai mais: vira perdido ou falhou (min)"),
+    "teto_atraso_min": (60, 10, 60, "Depois disto, o horário não sai mais: vira perdido ou falhou (min)"),
     "tentativas_max": (5, 1, 8, "Tentativas de envio por destinatário"),
 }
 MAX_DESTINATARIOS = 50

@@ -180,8 +180,8 @@ async def test_dois_processos_na_mesma_volta_nao_duplicam(db, c, mw, tg):
     motor.materializar(db, agora)
     motor.materializar(outra, agora)                    # o gatilho está travado (ou já andou): nada novo
     assert len(_envios(db)) == 2
-    pegos1, _ = motor.reivindicar(db, agora)
-    pegos2, _ = motor.reivindicar(outra, agora)
+    pegos1 = [i for i in motor.candidatos(db, agora) if motor.reivindicar(db, i, agora)]
+    pegos2 = [i for i in motor.candidatos(outra, agora) if motor.reivindicar(outra, i, agora)]
     assert len(pegos1) == 2 and pegos2 == []
     # mesmo forçando o INSERT repetido, a única barra
     e = _envios(db)[0]
@@ -271,8 +271,8 @@ async def test_caiu_no_meio_do_telegram_vira_incerto_e_nao_repete(db, c, mw, tg)
     _tudo_ok(mw, OITO)
     agora = OITO + timedelta(seconds=10)
     motor.materializar(db, agora)
-    pegos, token = motor.reivindicar(db, agora)
     e = _envios(db)[0]
+    motor.reivindicar(db, e.id, agora)
     # o processo compôs, gravou a tentativa INICIADA e morreu antes do desfecho
     e.texto, e.evento_em, e.tentativas = "Status", agora, 1
     motor._tentativa(db, e.id, 1, "iniciada", "telegram", agora)
@@ -288,11 +288,56 @@ async def test_caiu_antes_de_mandar_retoma_e_manda_uma_vez(db, c, mw, tg):
     _tudo_ok(mw, OITO)
     agora = OITO + timedelta(seconds=10)
     motor.materializar(db, agora)
-    motor.reivindicar(db, agora)                                        # reivindicou e morreu
+    motor.reivindicar(db, _envios(db)[0].id, agora)                     # reivindicou e morreu
     await motor.rodar_tique(db, agora + timedelta(minutes=1))           # o arrendamento ainda vale: espera
     assert _envios(db)[0].estado == "enviando" and tg.mensagens() == []
-    await motor.rodar_tique(db, agora + timedelta(minutes=6))
+    await motor.rodar_tique(db, agora + timedelta(minutes=3))
     assert _envios(db)[0].estado == "enviado" and len(tg.mensagens()) == 1
+
+
+async def test_queda_no_meio_da_volta_nao_prende_os_que_nao_foram_tentados(db, c, mw, tg, monkeypatch):
+    """M1 da revisão de 10/12/2026: o processo morre no 1º envio da volta; o 2º, nunca tentado, NÃO fica travado
+    pelo arrendamento e sai na volta seguinte (um minuto depois), sem "atrasou"."""
+    from app.services.central import canais
+
+    _ligar_tg(db, c.gerente, c.kewyn)
+    _ligado(db, c)
+    _tudo_ok(mw, OITO)
+    agora = OITO + timedelta(seconds=10)
+    motor.materializar(db, agora)
+    primeiro, segundo = sorted(_envios(db), key=lambda e: e.id)
+
+    original = canais.Telegram.enviar
+
+    class Queda(BaseException):
+        """Não é Exception: passa pelo `except Exception` do laço, como o processo que morre."""
+
+    async def cai(self, *a, **k):
+        raise Queda()
+
+    monkeypatch.setattr(canais.Telegram, "enviar", cai)
+    with pytest.raises(Queda):
+        await motor.processar(db, agora)
+    db.rollback()
+    monkeypatch.setattr(canais.Telegram, "enviar", original)
+    db.expire_all()
+    assert db.get(CentralEnvio, primeiro.id).estado == "enviando"
+    assert db.get(CentralEnvio, segundo.id).estado == "agendado"             # nem foi travado
+    await motor.rodar_tique(db, agora + timedelta(minutes=1))
+    db.expire_all()
+    s = db.get(CentralEnvio, segundo.id)
+    assert s.estado == "enviado" and not s.atrasado and len(tg.mensagens()) == 1
+    assert db.get(CentralEnvio, primeiro.id).estado == "enviando"            # o do meio espera o arrendamento
+    await motor.rodar_tique(db, agora + timedelta(minutes=3))
+    db.expire_all()
+    assert db.get(CentralEnvio, primeiro.id).estado == "incerto"             # o Telegram não repete às cegas
+
+
+def test_o_teto_minimo_e_bem_maior_que_o_arrendamento():
+    from app.services.central import config
+
+    minimo = config.PARAMETROS["teto_atraso_min"][1]
+    assert timedelta(minutes=minimo) >= 4 * motor.TRAVA_ENVIO
 
 
 async def test_desligar_o_gatilho_cancela_o_que_nao_saiu(db, c, mw, tg):

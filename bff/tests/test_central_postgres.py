@@ -218,7 +218,7 @@ def test_dois_processos_reivindicam_ao_mesmo_tempo_sem_pegar_o_mesmo_envio(banco
     def um(i):
         with Sessao() as db:
             largada.wait()
-            pegos[i], _ = central.reivindicar(db, agora)
+            pegos[i] = [e for e in central.candidatos(db, agora) if central.reivindicar(db, e, agora)]
 
     fios = [threading.Thread(target=um, args=(i,)) for i in (0, 1)]
     for f in fios:

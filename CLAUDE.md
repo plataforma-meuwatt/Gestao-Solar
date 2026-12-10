@@ -822,8 +822,8 @@ notificações (`painel/src/features/empresa/Central.tsx`).
   ou tela; vínculo por `t.me/<bot>?start=<código>` de uso único lido por `getUpdates` (offset no banco). Teste só
   contra servidor falso (`GS_TELEGRAM_API_URL`). E-mail: Mailcow `sistema@gestao.solar` pelas `GS_SMTP_*` (cofre
   `email-sistema-gestao.solar`).
-- **Não perde nem duplica:** única (gatilho, horário, destinatário, canal), reivindicação atômica com arrendamento,
-  tentativa `iniciada`/`desfecho`; queda no meio = `incerto` (WhatsApp repete com a chave de idempotência do gateway,
+- **Não perde nem duplica:** única (gatilho, horário, destinatário, canal), reivindicação atômica de UM envio por
+  vez, na hora de processá-lo, com arrendamento de 2 min (`motor.TRAVA_ENVIO`; o teto mínimo é 10 min), tentativa `iniciada`/`desfecho`; queda no meio = `incerto` (WhatsApp repete com a chave de idempotência do gateway,
   `wa_mensagens.idempotencia`). Atraso até o teto (60 min) sai UMA vez "atrasou"; além, `perdido` com motivo.
 - **O texto** cobre todas as usinas ativas do GS no escopo (sem meuWatt = linha "sem monitoramento"), com a hora de
   cada dado; velho = "sem dado desde"; origem `central` em `trava_de_horario.PROATIVAS`.

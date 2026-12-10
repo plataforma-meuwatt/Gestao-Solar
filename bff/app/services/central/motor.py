@@ -38,7 +38,7 @@ log = logging.getLogger("gs.central")
 
 VOLTA_S = 60
 TRAVA_GATILHO = timedelta(minutes=2)
-TRAVA_ENVIO = timedelta(minutes=5)
+TRAVA_ENVIO = timedelta(minutes=2)
 #: Até isto depois do horário não é "atrasou" (o relógio da KingHost anda ~17 s atrás; a volta é de 1 min).
 FOLGA = timedelta(minutes=2)
 MAX_ENVIOS_POR_VOLTA = 50
@@ -182,8 +182,14 @@ def materializar(db: Session, agora: datetime) -> dict:
 @dataclass
 class Volta:
     agora: datetime
+    #: o relógio de verdade (B2 da revisão): os carimbos da tentativa, da composição e da entrega são a hora em que
+    #: aconteceram, não a do início da volta. Falso nos testes que fixam `agora`.
+    real: bool = False
     #: (gatilho, agendado) → (fatos de cada usina, hora da consulta): uma leitura por horário, para todos
     lidos: dict = field(default_factory=dict)
+
+    def relogio(self) -> datetime:
+        return _agora() if self.real else self.agora
 
 
 def _devido(agora: datetime):
@@ -194,22 +200,26 @@ def _devido(agora: datetime):
         and_(CentralEnvio.estado == "enviando", CentralEnvio.rodando_ate < agora))
 
 
-def reivindicar(db: Session, agora: datetime, ids: list[int] | None = None) -> tuple[list[int], datetime]:
-    """Os envios devidos agora, travados para esta volta. A condição inteira vai no WHERE do UPDATE: dois processos
-    não pegam o mesmo (no Postgres o segundo espera a linha e a reavalia; no SQLite o banco serializa)."""
-    token = agora + TRAVA_ENVIO
+def candidatos(db: Session, agora: datetime, ids: list[int] | None = None) -> list[int]:
+    """Os envios devidos agora, SEM travar: cada um é reivindicado só na hora de ser processado (`reivindicar`)."""
     q = select(CentralEnvio.id).where(_devido(agora))
     if ids is not None:
         q = q.where(CentralEnvio.id.in_(ids))
-    candidatos = list(db.scalars(q.order_by(CentralEnvio.agendado_para, CentralEnvio.id)
-                                 .limit(MAX_ENVIOS_POR_VOLTA)).all())
-    if not candidatos:
-        return [], token
-    pegos = db.execute(update(CentralEnvio).where(CentralEnvio.id.in_(candidatos), _devido(agora))
+    return list(db.scalars(q.order_by(CentralEnvio.agendado_para, CentralEnvio.id)
+                           .limit(MAX_ENVIOS_POR_VOLTA)).all())
+
+
+def reivindicar(db: Session, envio_id: int, agora: datetime) -> datetime | None:
+    """Trava UM envio, no momento de processá-lo (M1 da revisão de 10/12/2026: travar a volta inteira de uma vez
+    prendia por todo o arrendamento os envios que nem foram tentados quando o processo caía no primeiro). A condição
+    inteira vai no WHERE do UPDATE: dois processos não pegam o mesmo (no Postgres o segundo espera a linha e a
+    reavalia; no SQLite o banco serializa). Devolve o token do arrendamento, ou None se outro pegou."""
+    token = agora + TRAVA_ENVIO
+    pegou = db.execute(update(CentralEnvio).where(CentralEnvio.id == envio_id, _devido(agora))
                        .values(estado="enviando", rodando_ate=token)
-                       .returning(CentralEnvio.id).execution_options(synchronize_session=False)).scalars().all()
+                       .returning(CentralEnvio.id).execution_options(synchronize_session=False)).first()
     db.commit()
-    return sorted(pegos), token
+    return token if pegou else None
 
 
 def _renovar(db: Session, envio_id: int, token: datetime, agora: datetime, **valores) -> datetime | None:
@@ -255,16 +265,20 @@ async def processar(db: Session, agora: datetime, volta: Volta | None = None,
                     ids: list[int] | None = None) -> dict:
     volta = volta or Volta(agora)
     _vencer(db, agora)
-    pegos, token = reivindicar(db, agora, ids)
     feitos = 0
-    for eid in pegos:
+    for eid in candidatos(db, agora, ids):
+        quando = volta.relogio()
+        token = reivindicar(db, eid, quando)
+        if token is None:                                  # outro processo pegou (ou já não é devido)
+            continue
         try:
-            await _processar(db, eid, token, volta, agora)
+            await _processar(db, eid, token, volta, quando)
             feitos += 1
         except Exception:                                  # noqa: BLE001 — um envio quebrado não para os outros
             log.exception("central: o envio %s falhou ao processar", eid)
             db.rollback()
-            # a trava fica: vence em TRAVA_ENVIO e a volta seguinte retoma (com a tentativa pela metade, se houver)
+            # a trava fica SÓ neste envio: vence em TRAVA_ENVIO e a volta seguinte o retoma (com a tentativa pela
+            # metade, se houver); os outros da volta não foram travados e seguem
     return {"processados": feitos}
 
 
@@ -297,7 +311,7 @@ async def _compor(db: Session, e: CentralEnvio, v: CentralVersao, u: User, volta
     usinas = usinas_do_escopo(db, e.empresa_id, v.escopo or {})
     if chave not in volta.lidos:
         frescor = timedelta(minutes=int((v.parametros or {}).get("frescor_min", 20)))
-        consulta = _agora() if agora is None else agora
+        consulta = volta.relogio()
         volta.lidos[chave] = (await status_usinas.ler(db, e.empresa_id, usinas, consulta, frescor), consulta)
     fatos, consulta = volta.lidos[chave]
     recorte = {p.id for p in assistente_geracao.usinas_do_bot(db, u)}
@@ -373,6 +387,7 @@ async def _processar(db: Session, eid: int, token: datetime, volta: Volta, agora
             return
         texto, prova, consulta = composto
         atraso = consulta - _utc(e.agendado_para)
+        agora = volta.relogio()
         token = _renovar(db, e.id, token, agora, texto=texto, leitura=prova, composto_em=consulta,
                          evento_em=consulta, atrasado=atraso > FOLGA and not e.teste,
                          atraso_s=int(atraso.total_seconds()))
@@ -399,6 +414,7 @@ async def _processar(db: Session, eid: int, token: datetime, volta: Volta, agora
 
     # 5. a tentativa: `iniciada` gravada ANTES de mandar
     n = e.tentativas + 1
+    agora = volta.relogio()
     token = _renovar(db, e.id, token, agora, tentativas=n)
     if token is None or not _tentativa(db, e.id, n, "iniciada", sub, agora):
         db.rollback()
@@ -406,7 +422,7 @@ async def _processar(db: Session, eid: int, token: datetime, volta: Volta, agora
     db.commit()
     chave = f"central:{e.id}:{sub}"
     saida = await adapt.enviar(db, e, u, v, sub, chave)
-    fim = _agora() if agora is None else agora
+    fim = volta.relogio()
     _tentativa(db, e.id, n, "desfecho", sub, fim, resultado=saida.resultado, erro=saida.erro, wamid=saida.ref,
                notificacao_id=saida.notificacao_id)
     p = v.parametros or {}
@@ -492,6 +508,7 @@ async def entregar_adiadas(db: Session, user: User) -> int:
         db.refresh(e)
         saida = await svc_canais.ADAPTADORES["whatsapp"].enviar(db, e, user, v, "whatsapp_texto",
                                                                  f"central:{e.id}:conversa")
+        agora = _agora()
         _tentativa(db, e.id, n, "desfecho", "conversa", agora, resultado=saida.resultado, erro=saida.erro,
                    wamid=saida.ref)
         if saida.resultado == "aceita":
@@ -513,6 +530,7 @@ async def rodar_tique(db: Session, agora: datetime | None = None) -> dict:
     global ULTIMA_VOLTA, SEM_TABELAS
     from app.services.central import canais as svc_canais
 
+    real = agora is None
     agora = agora or _agora()
     try:
         try:
@@ -523,7 +541,7 @@ async def rodar_tique(db: Session, agora: datetime | None = None) -> dict:
             log.exception("central: ler os vínculos do Telegram falhou")
             db.rollback()
         m = materializar(db, agora)
-        p = await processar(db, agora)
+        p = await processar(db, agora, Volta(agora, real=real))
     except (OperationalError, ProgrammingError) as e:
         db.rollback()
         if "gs_central" in str(e):
