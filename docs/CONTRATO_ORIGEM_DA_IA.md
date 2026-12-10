@@ -1,6 +1,8 @@
 # Contrato: a Origem da IA (GS ↔ bot-filtro)
 
-Versão 1 · 10/12/2026 · plano: `docs/planos/2026-12-10-origem-da-ia.md` · estado: **proposta, não implementada**
+Versão 1 · 10/12/2026 · plano: `docs/planos/2026-12-10-origem-da-ia.md` · estado: **implementado no GS** (migração
+`e3a5c7d9f1b2`, `bff/app/api/v1/interno_ia.py`, `bff/app/services/ia_origem.py`); o `bot-filtro` ainda lê
+`/var/lib/llm-origem` até o terminal Nuvem trocar pela rota
 
 O Gestão Solar (GS) guarda QUAL ponte Claude atende os sistemas. O consumidor (hoje um só: o `bot-filtro` da srvclaude,
 adaptado pelo terminal Nuvem) lê a escolha, encaminha `/llm/*` para a ponte ativa e conta ao GS a saúde de cada ponte.
@@ -22,6 +24,19 @@ Pontes de partida (perfis cadastrados pela tela, não por código):
 |---|---|
 | Renan | `http://127.0.0.1:18090` **[a conferir: o destino que o `bot-filtro` usa hoje]** |
 | Gabriel | `http://10.200.20.34:18091` (só pela VPN; `/saude` autenticado) |
+
+**Bootstrap (uma vez, com o banco do cofre; nada disso nasce por migração):**
+
+```bash
+cd bff && cofre com ".env Gestao Solar/Gestao-Solar/bff/.env" env PYTHONPATH=. venv/bin/python scripts/ia_conceder.py \
+    renan.marquezini ia.trocar,ia.gerir --avisar \
+    --perfil "Renan=http://127.0.0.1:18090" --perfil "Gabriel=http://10.200.20.34:18091" \
+    --escolha-inicial Gabriel
+```
+
+`--escolha-inicial` só grava se ainda não há escolha (motivo "estado herdado do arquivo /var/lib/llm-origem"; o estado
+real em 10/12/2026 é `gabriel`), para a troca de fonte do bot-filtro não mudar a conta sem ninguém pedir. Depois, a
+chave do consumidor nasce em adm-gs › Origem da IA › Consumidores › Criar (quem tem `ia.gerir`) e vai ao cofre.
 
 ---
 
@@ -71,10 +86,12 @@ Cabeçalhos: `ETag: "v17"`, `Cache-Control: no-store`.
 | 200 | Há escolha | Guarda `{endereco, versao}`; passa a encaminhar para `endereco` (se tiver a chave dele, §6) |
 | 304 | `If-None-Match` igual à versão ativa | Nada muda; renova o relógio do cache |
 | 401 | Chave inválida/revogada | Mantém o último valor conhecido, registra "chave recusada" (sem a chave) e avisa quem opera; não tenta em laço (próxima tentativa na volta seguinte) |
-| 503 | Nenhuma escolha ainda | Mantém o último valor conhecido; sem nenhum, usa o padrão local dele (§5) |
+| 503 | Nenhuma escolha ainda (`{"detail": "Nenhuma origem escolhida ainda."}`) | Mantém o último valor conhecido; sem nenhum, usa o padrão local dele (§5) |
 | 5xx, tempo esgotado, rede | GS fora | Mantém o último valor conhecido (§5) |
 
 `versao` só cresce. Versão MENOR que a guardada nunca é aplicada (resposta atrasada de uma volta anterior).
+O 304 também leva `ETag` e grava a leitura (`ultima_leitura_em`, `ultima_versao_lida`), como o 200. O GS não cacheia:
+a troca pela tela aparece no pedido seguinte.
 
 ---
 
@@ -141,7 +158,12 @@ curl -s -X POST https://api.gestao.solar/api/v1/interno/ia/saude \
 - `versao_aplicada`: a versão para a qual o `bot-filtro` está encaminhando AGORA (é o que a tela mostra como "aplicada").
 - `erros_5xx_ultimo_min` (opcional): quantos 5xx a ponte ATIVA devolveu no último minuto. Só informativo na fase 1.
 
-**202** `{"versao_atual": 17}`. Se `versao_atual` > a guardada, o consumidor pede `GET /origem` na hora (não espera a
+- Uma sonda só vale se `perfil` E `endereco` casam com um perfil não arquivado (o endereço é comparado sem a `/` final);
+  a que não casa é ignorada e contada em `ignoradas` (endereço antigo depois de uma edição, perfil arquivado).
+- `erros_5xx_ultimo_min` é aceito e ainda NÃO é guardado nem mostrado (fase 1).
+- Até 50 sondas por notícia.
+
+**202** `{"versao_atual": 17, "ignoradas": 0}`. Se `versao_atual` > a guardada, o consumidor pede `GET /origem` na hora (não espera a
 próxima volta): é por aqui que uma troca automática do fallback chega em segundos.
 
 | Código | O que o consumidor faz |
@@ -186,6 +208,17 @@ cada pedido /llm/*: encaminhar para estado.endereco com a chave dele
 ```
 
 ---
+
+## 9b. Conferência local (10/12/2026, sem segredo)
+
+```bash
+B=http://127.0.0.1:8199; C='X-Consumidor: bot-filtro-srvclaude'; K="X-Chave-Consumidor: $(cat /caminho/da/chave)"
+curl -s -i $B/api/v1/interno/ia/origem -H "$C" -H "$K"                          # 200, ETag "v1", perfil Gabriel
+curl -s -o /dev/null -w '%{http_code}\n' $B/api/v1/interno/ia/origem -H "$C" -H "$K" -H 'If-None-Match: "v1"'  # 304
+curl -s $B/api/v1/interno/ia/perfis -H "$C" -H "$K"                             # {"perfis": [...], "versao_perfis": 5}
+# Assumir pela tela (Renan) e o mesmo GET com If-None-Match "v1" → 200, versao 2, perfil Renan
+# revogar o consumidor → o pedido seguinte é 401 {"detail": "Consumidor ou chave inválidos."}
+```
 
 ## 10. Mudanças neste contrato
 

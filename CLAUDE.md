@@ -833,6 +833,33 @@ notificações (`painel/src/features/empresa/Central.tsx`).
 - **Editar é `central.editar`** (`gs_central_permissoes`, guarda `exige_permissao_empresa`), concedida só pelo
   administrador em adm-gs › Empresas › a pessoa; ver é de todo gerente. Interruptor: `GS_CENTRAL_DESLIGADA=1`.
 
+### Origem da IA (10/12/2026)
+
+O Renan: "nada fixo em código, tudo em dados, auditável, versionado, com permissão". Plano
+`docs/planos/2026-12-10-origem-da-ia.md`, contrato `docs/CONTRATO_ORIGEM_DA_IA.md`. O GS guarda QUAL ponte Claude (o
+`llm-claude.py` com o login de uma VM) atende o bot, o meuPlano e o TermoVision; quem encaminha é o `bot-filtro` da
+srvclaude. ⛔ **O GS nunca guarda nem entrega token Claude nem a chave de uma ponte** (ela mora no cofre do
+bot-filtro, por endereço).
+
+- Código: `services/ia_origem.py`, `api/v1/interno_ia.py` (`/api/v1/interno/ia/{origem,perfis,saude}`, cabeçalhos
+  `X-Consumidor` + `X-Chave-Consumidor`, 401 com a mesma frase para desconhecido/errado/revogado), `api/v1/painel_ia.py`
+  (`/api/painel/ia`), tela adm-gs › Origem da IA (`painel/src/features/ia/OrigemDaIa.tsx`, área `ia`), migração
+  `e3a5c7d9f1b2` (tabelas `gs_ia_*`; escolhas, config, eventos de saúde e auditoria só de acréscimo no Postgres com o
+  `gs_so_acrescimo` da Central). A versão é o id da escolha; `versao_anterior` única barra duas trocas sobre a mesma.
+- **Permissão própria, que o administrador NÃO tem por perfil**: `ia.trocar` (Assumir) e `ia.gerir` (perfis,
+  consumidores, fallback), em `gs_ia_permissoes`. Ver é a área `ia`. Concessão: `bff/scripts/ia_conceder.py` (também
+  cria perfis com `--perfil NOME=URL`, põe na lista de aviso com `--avisar` e grava a ESCOLHA INICIAL com
+  `--escolha-inicial NOME`, só se não houver nenhuma). Nenhum apelido, endereço ou escolha nasce por migração.
+- **Saúde** é a que o bot-filtro conta (`POST …/saude`): verde/vermelho só com notícia de até 45 s; sem ela, cinza.
+  **Ponte fora do ar NUNCA troca sozinha** com o fallback desligado (o padrão; um aviso por episódio). Ligado: só para
+  a reserva VERDE, a ativa vermelha há `vermelho_por_s`, uma vez por `trava_min`; a volta é sempre de pessoa.
+- **Aviso** de cada troca pelo Telegram do GS (adaptador da Central) a quem está em `avisar_user_ids`; sem Telegram
+  ligado, canal desligado ou sem token = linha `aviso_falhou` "sem canal" e a troca fica.
+- **Sem prova (10/12/2026):** o teste de Postgres real (`tests/test_ia_origem_postgres.py`) não rodou (sem
+  `GS_PG_TESTE_URL` nesta VM); o bot-filtro ainda lê `/var/lib/llm-origem` (o Nuvem troca pela rota); o envio real ao
+  Telegram e a ponte do Renan em `http://127.0.0.1:18090` **[a conferir]**. Sem tela: conceder pela tela (só o
+  script), editar a lista de avisados e os números do fallback (só pela API `PUT /api/painel/ia/config`).
+
 ### Nada de "chips" para selecionar opção
 
 Regra herdada do meuPlano e válida aqui: filtro, tipo, categoria, status — tudo é lista
