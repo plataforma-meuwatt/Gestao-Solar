@@ -971,6 +971,16 @@ def _somar_uso(uso: dict) -> None:
     conta["saida"] += int(uso.get("completion_tokens") or 0)
 
 
+async def _do_ensino(db: Session, telefone: str, user: User, saidas: list[dict], pergunta: str, inicio: float,
+                     enviada: datetime | None, fim: asyncio.Event, nota: str = "") -> None:
+    """Manda o que o ensino do wiki respondeu (o sistema, não a IA), com a linha no Log do bot."""
+    fim.set()
+    saiu = await par.enviar(telefone, saidas, nota, guardar=lambda t: _guardado(t, []))
+    _registrar(db, telefone, user, "respondeu" if saiu else "erro", pergunta=pergunta,
+               resposta=wiki.texto_de(saidas), ferramentas=["ensinar_bot"], inicio=inicio, em=enviada,
+               erro=None if saiu else "A resposta do ensino não saiu pelo gateway.")
+
+
 def _registrar(db: Session, telefone: str, user: User | None, resultado: str, *,
                pergunta: str | None = None, resposta: str | None = None,
                ferramentas: list[str] | None = None, inicio: float | None = None,
@@ -1174,7 +1184,10 @@ de memória.
   que a pessoa disse, e os nomes de tipo/família/modelo/usina como ela disse. Fotos, vídeos, «[📎 arquivo…]» e links
   da mensagem vão junto sozinhos. O sistema manda a prova com os botões. Nota curta de uma usina continua
   `manutencao`; PERGUNTA sobre um procedimento ("como programo a SKC?") também é `manutencao` (o wiki validado está
-  lá). «[📎 arquivo «nome» recebido…]» sem pedido de ensinar: pergunte o que fazer com ele.
+  lá). «[📎 arquivo «nome» recebido…]» sem pedido de ensinar: pergunte o que fazer com ele. «[📎 guardados à espera
+  de um assunto do wiki…]» = a pessoa mandou arquivos e o sistema perguntou de que é o wiki: se a mensagem diz o
+  assunto ou traz o procedimento, `ensinar_bot` com as palavras dela (os arquivos vão junto); se é outro pedido, siga
+  o pedido. Nunca diga que não abre ZIP, RAR ou EXE: o sistema os guarda no wiki sem abrir.
 - «[👤 contato compartilhado: nome · telefone…]» = a pessoa mandou um contato pelo botão do WhatsApp: são os dados de
   quem ela chama de "este contato". Siga a regra de sempre para o pedido e use o nome, o telefone e o e-mail EXATOS
   dele. Sem pedido junto, pergunte o que fazer com o contato.
@@ -2154,15 +2167,13 @@ async def _atender(evento: dict) -> None:
             (seguro or "").removeprefix("🎙️ ") or None)    # a senha e o Sim de uma ação nunca viram título
         ensino = await wiki.tratar(db, user, telefone, evento, texto_ensino)
         if ensino is not None and ensino[0] == "saidas":
-            fim.set()
-            saiu = await par.enviar(telefone, ensino[1], guardar=lambda t: _guardado(t, []))
-            _registrar(db, telefone, user, "respondeu" if saiu else "erro",
-                       pergunta=("🔘 " if evento.get("botao") else "") + (seguro or "[botão]"),
-                       resposta=wiki.texto_de(ensino[1]), ferramentas=["ensinar_bot"], inicio=inicio, em=enviada,
-                       erro=None if saiu else "A resposta do ensino não saiu pelo gateway.")
+            await _do_ensino(db, telefone, user, ensino[1], ("🔘 " if evento.get("botao") else "") + (seguro or "[botão]"),
+                             inicio, enviada, fim)
             return
-        if ensino is not None:                             # a correção do texto: vai à IA com a marca e o original
+        if ensino is not None:                             # a correção do texto (ou o alvo do seletor): à IA, com a marca
             texto = seguro = pergunta = ensino[1]
+            if evento.get("botao"):                        # o toque do seletor virou pedido: não é "botão antigo"
+                evento = {**evento, "botao": None, "tipo": "text", "texto": texto}
         if (resp := await zelador.responder(db, user, telefone, evento, seguro)) is not None:
             # o zelador: o botão, "acabei", "agora é depois"… (`assistente_zelador`, 08/12/2026)
             fim.set()
@@ -2241,6 +2252,11 @@ async def _atender(evento: dict) -> None:
                 _registrar(db, telefone, user, "respondeu", pergunta="[📷 foto]", resposta="[junto com as fotos seguintes]",
                            inicio=inicio, em=enviada)
                 return
+            if wiki.disponivel(user) and (sel := await wiki.chegou_fotos(db, user, telefone)) is not None:
+                # um ensino do wiki aberto: o SELETOR (a página, a OS do dia, outra OS) — `assistente_wiki`
+                await _do_ensino(db, telefone, user, sel, f"[📷 {fotos.quantos(fotos.recebidas(telefone))}]",
+                                 inicio, enviada, fim)
+                return
             texto = seguro = pergunta = fotos.mensagem(telefone)  # a IA decide onde anexar (ou pergunta)
         if not texto and local.e_local(evento):
             local.guardar(telefone, evento)                 # os números ficam aqui; a IA só pergunta a usina
@@ -2257,15 +2273,19 @@ async def _atender(evento: dict) -> None:
                 f["legenda"] = pdf.sem_o_pin(user.id, f["legenda"])
         if texto:
             seguro = await local.do_link(telefone, seguro)   # o link do Google Maps vira a localização, lida pelo sistema
+        if texto and not evento.get("botao") and wiki.disponivel(user) and (
+                sel := await wiki.chegou_links(db, user, telefone, seguro)) is not None:
+            await _do_ensino(db, telefone, user, sel, seguro, inicio, enviada, fim)   # o link vai à página aberta
+            return
         if not texto and wiki.e_arquivo(evento) and wiki.disponivel(user):
+            # ZIP, RAR, EXE, Word… (10/12/2026): nunca "não abro esse tipo" — entra na página aberta, vai junto com o
+            # ensino que espera o meuPlano ou fica guardado com a pergunta de que é o wiki (`assistente_wiki`)
+            if (sel := await wiki.chegou_arquivo(db, user, telefone, evento)) is not None:
+                await _do_ensino(db, telefone, user, sel, f"[📎 {(evento.get('midia') or {}).get('nome')}]", inicio,
+                                 enviada, fim, nota)
+                return
             if str((evento.get("midia") or {}).get("legenda") or "").strip():
                 texto = seguro = pergunta = wiki.mensagem(evento)   # a IA lê só que chegou (e a legenda)
-            else:
-                aviso = wiki.sem_pedido(evento)
-                await _texto(telefone, aviso + nota)
-                _registrar(db, telefone, user, "sem_texto", pergunta=f"[📎 {(evento.get('midia') or {}).get('nome')}]",
-                           resposta=aviso, em=enviada)
-                return
         if not texto:
             nome = (evento.get("midia") or {}).get("nome")
             aviso = (f"Recebi o arquivo «{nome}», mas pelo WhatsApp eu ainda não abro esse tipo de arquivo (de PDF, eu "

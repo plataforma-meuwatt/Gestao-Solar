@@ -386,6 +386,18 @@ def test_o_audio_e_baixado_da_meta_so_quando_o_bot_pede(cliente, credencial, db,
     assert cliente.get(f"/interno/mensagens/{sem.id}/midia", headers=h).status_code == 404
     assert pedidos == ["m-1"]
 
+    async def _grande(*, token, media_id):                 # 10/12/2026: "não cabe" é 413, não 502 ("a Meta falhou")
+        return None, None, graph.GRANDE_DEMAIS
+
+    monkeypatch.setattr(graph, "baixar_midia", _grande)
+    assert cliente.get(f"/interno/mensagens/{com.id}/midia", headers=h).status_code == 413
+
+    async def _falhou(*, token, media_id):
+        return None, None, "A Meta respondeu 500."
+
+    monkeypatch.setattr(graph, "baixar_midia", _falhou)
+    assert cliente.get(f"/interno/mensagens/{com.id}/midia", headers=h).status_code == 502
+
 
 def test_resposta_com_botoes_sai_como_interativa_da_meta(cliente, credencial, monkeypatch, db):
     """Dono (24/10/2026): "Ao invés de digitar sim tem como enviar botão, sim e não?" O toque volta

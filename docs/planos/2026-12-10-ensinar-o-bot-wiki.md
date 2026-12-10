@@ -483,3 +483,37 @@ conservadora, valendo até o Renan responder.
 - o "wiki efetivo" do equipamento, que somaria família, modelo e equipamento na resposta;
 - anexar um arquivo novo a um ensino já aberto (hoje só vai o que chegou antes do pedido);
 - o banco de perguntas (`testes-ia/testar.sh --banco` ou a bancada) no branch, com os casos de "ensina o bot".
+
+### 15.1 O teste do Renan pelo WhatsApp (10/12/2026, 13:00) e o conserto
+
+O Renan ensinou a programação das SKCs dos trackers de Ibitinga e recebeu: três recusas de "senha ou código" num
+procedimento sem senha; "eu ainda não abro esse tipo de arquivo" para «Drives RS-232.zip» e
+«SKC_Service_Console.exe»; o vídeo "sem lugar"; e o 502 do meuPlano em deploy. O que mudou:
+
+1. **Falso positivo de segredo:** o detector do meuPlano foi trocado pela sessão do meuPlano (`5932583c`,
+   `segredos_texto.py`): mascara só a credencial ("•••• (guardado em Acessos da usina)") e recusa só o texto que é
+   SÓ credencial. Do lado do GS: a recusa não volta mais à IA (que tentava três vezes); toda saída do ensino é do
+   sistema, a prova repete o `aviso_mascarado` e o 400 de "só credencial" guarda os arquivos para o próximo pedido. A
+   máscara do bot (`_sem_credencial`/`_sem_numeros`) só toca o Log e a cópia do gateway: conferido que não barra.
+2. **Arquivos:** EXE e MSI viraram o tipo `executavel` no meuPlano (`zz124wik0exec00`, pelos bytes: MZ, ELF, Mach-O,
+   OLE+`.msi`), aceitos pelo DADO `wiki_ensino` com a marca de risco (`risco`: `executavel`, `compactado` no ZIP/RAR),
+   nunca executados nem abertos. A frase "não abro esse tipo" saía do `sem_pedido` do GS, que respondia ao arquivo sem
+   legenda: agora ele entra no fluxo do ensino (`chegou_arquivo`). Acima de 16 MB (o teto do gateway; o gateway passou
+   a responder 413), a prova pede o LINK do arquivo.
+3. **Arquivo solto:** guardado no BANCO com "Quer guardar no wiki de quê?"; a resposta, sem frase mágica, vira o
+   ensino com os arquivos. O que chega em até 30 min do último passo entra no mesmo aprendizado (arquivo, link).
+4. **Vídeo:** seletor curto (No wiki · OS do dia · Outra OS/tarefa); o wiki salva já.
+5. **502:** `aguardando_meuplano` no banco e a volta de um minuto (1, 2, 4, 8, 15 min), que salva e manda a prova.
+
+**Prova local de ponta a ponta (10/12/2026):** BFF (uvicorn) + gateway `whatsapp/` (uvicorn, SQLite) com uma Meta de
+mentira que entrega a mídia e recebe as respostas + o router do wiki do meuPlano (uvicorn) sobre Postgres 17 local com
+as migrações `zz122` e `zz124` aplicadas por cima. Só a IA era de mentira (sem chave aqui), chamando `ensinar_bot` com
+uma estrutura fiel. O caso exato: «Drives RS-232.zip» (ZIP de verdade) → "Quer guardar no wiki de quê?";
+«SKC_Service_Console.exe» (cabeçalho MZ) → "guardei junto"; o procedimento com caminhos, COM3/9600, IP:porta,
+`skc.exe --port …`, v2.3.1, E-102 e "A senha do SKC: 4821" → página 2 com os 3 anexos (ZIP e programa com a marca),
+só o 4821 mascarado; o vídeo → seletor → «No wiki» → anexado; o link sozinho → anexado; «Está certo» → validado.
+Depois, com o meuPlano MORTO (processo encerrado): ZIP + «Ensina o bot…» + EXE → "⏳ guardei"; meuPlano de volta →
+em ~5 s a volta salvou a página 3 com os três anexos e mandou a prova sozinha. Os bytes guardados são iguais aos
+enviados (cmp). Sem prova: o WhatsApp real (a Meta de verdade, os botões no celular) e a IA real escolhendo
+`ensinar_bot` para a resposta sem frase mágica — fica para o Renan depois do deploy, e para o banco de perguntas.
+

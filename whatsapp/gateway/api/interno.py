@@ -648,6 +648,8 @@ async def midia_da_mensagem(mensagem_id: int, db: Session = Depends(get_db)) -> 
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     conteudo, tipo, erro = await graph.baixar_midia(token=cred.token or "", media_id=m.midia["id"])
     if conteudo is None:
+        if erro == graph.GRANDE_DEMAIS:                    # 413: quem chama distingue "não cabe" de "a Meta falhou"
+            raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, erro)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, erro or "A Meta não entregou o arquivo.")
     return Response(content=conteudo, media_type=tipo or (m.midia.get("mime") or "application/octet-stream"))
 

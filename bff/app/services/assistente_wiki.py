@@ -21,6 +21,7 @@ de usina não ensina (a ferramenta não existe para ele); o conhecimento é da E
 sem abrir; o rascunho só o autor e a equipe veem.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -59,14 +60,44 @@ PERFIS = (Perfil.GESTOR_EMPRESA, Perfil.TECNICO)
 SEM_TOKEN = ("Para ensinar o bot, a sua conta precisa do token do meuPlano (o gerente cola em oem-gs → Bot do "
              "WhatsApp).")
 SEM_PERMISSAO = "Ensinar o bot é da equipe da O&M; o seu papel no meuPlano não edita o wiki."
-FORA_DO_AR = ("Não consegui falar com o meuPlano agora. Guardei o seu texto: mande «tentar de novo» quando quiser.")
 TENTAR_DE_NOVO = {"tentar de novo", "tenta de novo", "tente de novo", "tentar novamente", "tenta novamente"}
+#: O meuPlano fora do ar (deploy, 502): o ensino fica no banco (`aguardando_meuplano`) e a volta de um minuto
+#: (`reenviar_pendentes`, em `main.py`) tenta de novo nestes intervalos, ~30 min ao todo; depois, só «tentar de novo».
+ESPERAS_S = (60, 120, 240, 480, 900)
+VOLTA_S = 30
+AGUARDANDO = ("aguardando_meuplano", "sem_conexao")        # sem_conexao: o nome de antes (linhas já gravadas)
+#: A página aberta há até isto recebe o que chega depois (o mesmo aprendizado: arquivos, vídeos, links).
+MESMO_APRENDIZADO = timedelta(minutes=30)
+ATIVOS = ("prova", "pergunta_classificacao", "corrigir", "corrigindo_titulo", "corrigindo_classificacao",
+          "corrigindo_texto", "validado")
+#: O que o gateway baixa da Meta por arquivo (`whatsapp/gateway/meta/graph.py`, `TETO_DO_ARQUIVO`). O WhatsApp em si
+#: aceita documento maior (a Meta fala em 100 MB); acima de 16 MB o arquivo não chega aqui.
+TETO_MB = 16
+GRANDE = (f"passa de {TETO_MB} MB, o máximo que eu baixo do WhatsApp. Mande o LINK do arquivo (Drive, OneDrive, site "
+          "do fabricante): ele entra na página como link")
+
+
+def _fora_do_ar(n: int, pagina: str | None = None) -> str:
+    if pagina:
+        return (f"⏳ O meuPlano saiu do ar no meio do envio: faltam {n} anexo(s) da página «{pagina}». Guardei tudo e "
+                "mando assim que ele voltar, com a prova. Nada do que você mandou se perde.")
+    oque = f"o seu texto e {n} anexo(s)" if n else "o seu texto"
+    return (f"⏳ O meuPlano está fora do ar agora (pode ser uma atualização). Guardei {oque}: tento de novo sozinho "
+            "pelos próximos 30 minutos e mando a prova assim que salvar. Nada do que você mandou se perde.")
+
+
+DESISTI = ("⏳ O meuPlano continua fora do ar depois de 30 minutos de tentativas. Está tudo guardado aqui por 12 h: "
+           "mande «tentar de novo» quando quiser.")
 
 
 # =========================================================================== arquivos e links
 def e_arquivo(evento: dict) -> bool:
-    """Documento que não é foto nem vídeo (ZIP, RAR, Word, PDF, outro): guardado na chegada."""
+    """Documento que não é foto nem vídeo (ZIP, RAR, EXE, Word, PDF, outro): guardado na chegada."""
     return evento.get("tipo") == "document" and not fotos.e_foto(evento)
+
+
+def _e_pdf(a: dict) -> bool:
+    return a["nome"].lower().endswith(".pdf") or str(a.get("mime") or "").startswith("application/pdf")
 
 
 def _nome(evento: dict) -> str:
@@ -92,17 +123,44 @@ def _tirar(telefone: str, mensagem_id: Any) -> None:
     _RECEBIDOS[telefone] = [a for a in _RECEBIDOS.get(telefone, []) if a["id"] != mensagem_id]
 
 
+def _ref_arquivo(evento: dict) -> dict:
+    m = evento.get("midia") or {}
+    return {"id": evento.get("id"), "nome": _nome(evento), "mime": m.get("mime"),
+            "legenda": str(m.get("legenda") or "").strip(), "foto": False, "video": False}
+
+
+def _ref_foto(f: dict) -> dict:
+    return {"id": f["id"], "nome": None, "mime": None, "legenda": f.get("legenda") or "", "foto": True,
+            "video": bool(f.get("video"))}
+
+
+def _refs_da_memoria(telefone: str, pedido: str) -> list[dict]:
+    """O que chegou e ainda não foi anexado: fotos e vídeos, e os arquivos (o PDF só se o pedido o cita: o PDF tem os
+    caminhos dele — assinar, conta de energia)."""
+    citados = set(re.findall(r"«([^»]+)»", pedido or ""))
+    return [_ref_foto(f) for f in fotos.recebidas(telefone)] + [
+        {k: a.get(k) for k in ("id", "nome", "mime", "legenda")} | {"foto": False, "video": False}
+        for a in recebidos(telefone) if not _e_pdf(a) or a["nome"] in citados]
+
+
+def _juntar(*listas) -> list[dict]:
+    vistos, out = set(), []
+    for lista in listas:
+        for r in lista or []:
+            if r["id"] not in vistos:
+                vistos.add(r["id"])
+                out.append(r)
+    return out[-TETO:]
+
+
+def _rotulo_ref(r: dict) -> str:
+    return ("vídeo" if r.get("video") else "foto") if r.get("foto") else f"«{r.get('nome')}»"
+
+
 def mensagem(evento: dict) -> str:
     """O que a IA lê no lugar do arquivo (ela não o abre, ninguém abre)."""
     legenda = str((evento.get("midia") or {}).get("legenda") or "").strip()
     return f"[📎 arquivo «{_nome(evento)}» recebido, ainda não anexado]" + (f" {legenda}" if legenda else "")
-
-
-def sem_pedido(evento: dict) -> str:
-    """O arquivo sem legenda: guardado 30 min, à espera do pedido de ensinar."""
-    return (f"Recebi o arquivo «{_nome(evento)}», mas pelo WhatsApp eu ainda não abro esse tipo de arquivo. Se for "
-            "para o wiki, diga «ensina o bot: …» com o procedimento nos próximos 30 minutos, que ele vai junto. Se "
-            "era outro pedido, escreva ou mande em áudio.")
 
 
 _LINK = re.compile(r"https?://[^\s<>«»\"']+", re.I)
@@ -195,17 +253,34 @@ def _carregar(db: Session, user_id: int) -> tuple[EnsinoWiki, dict] | None:
         return None
 
 
-def _salvar(db: Session, user, telefone: str, estado: str, dados: dict, wiki_id: int | None) -> str:
+def _salvar(db: Session, user, telefone: str, estado: str, dados: dict, wiki_id: int | None,
+            manter_tok: bool = False) -> str:
+    """`manter_tok`: guarda sem mudar o passo (os botões da prova seguem valendo), como o seletor do vídeo."""
     e = db.scalar(select(EnsinoWiki).where(EnsinoWiki.gs_user_id == user.id))
     if e is None:
         e = EnsinoWiki(gs_user_id=user.id)
         db.add(e)
-    tok = secrets.token_hex(3)
+    tok = e.tok if manter_tok and e.tok else secrets.token_hex(3)
     e.empresa_id, e.telefone, e.mp_wiki_id, e.estado, e.tok = user.empresa_id, telefone, wiki_id, estado, tok
     e.dados_cifrados = cripto.cifrar(json.dumps(dados, ensure_ascii=False))
     e.expira_em = _agora() + VALIDADE
     db.commit()
     return tok
+
+
+def _ultimo_passo(e: EnsinoWiki) -> datetime:
+    expira = e.expira_em if e.expira_em.tzinfo else e.expira_em.replace(tzinfo=UTC)
+    return expira - VALIDADE
+
+
+def _ativo(e: EnsinoWiki) -> bool:
+    """A página deste ensino recebe o que chega agora (o mesmo aprendizado, até 30 min do último passo)."""
+    return (e.mp_wiki_id is not None and e.estado in ATIVOS
+            and _agora() - _ultimo_passo(e) <= MESMO_APRENDIZADO)
+
+
+def _soltos(e: EnsinoWiki) -> bool:
+    return e.estado == "arquivos_soltos" and _agora() - _ultimo_passo(e) <= MESMO_APRENDIZADO
 
 
 # =========================================================================== a prova
@@ -229,11 +304,18 @@ def _passos(conteudo: str) -> list[str]:
             if (m := re.match(r"^\s*\d+[.)]\s+(.+)", linha))]
 
 
+_NOME_DO_TIPO = {"executavel": "programa", "zip": "ZIP", "rar": "RAR", "pdf": "PDF", "documento": "documento",
+                 "video": "vídeo", "foto": "foto"}
+
+
 def _rotulo_anexo(a: dict) -> str:
-    return a.get("url") if a.get("tipo") == "link" else f"{a.get('tipo')} «{a.get('filename')}»"
+    if a.get("tipo") == "link":
+        return a.get("url") or "link"
+    rotulo = f"{_NOME_DO_TIPO.get(a.get('tipo'), a.get('tipo'))} «{a.get('filename')}»"
+    return rotulo + (f" (⚠️ {a['risco']})" if a.get("risco") else "")
 
 
-def prova(pagina: dict, resolucao: dict | None, falhas: list[str]) -> str:
+def prova(pagina: dict, resolucao: dict | None, falhas: list[str], aviso_mascarado: str | None = None) -> str:
     """A prova é do que FICOU gravado (relido do meuPlano), montada pelo código."""
     c = pagina.get("classificacao") or {}
     conteudo = pagina.get("conteudo") or ""
@@ -262,7 +344,9 @@ def prova(pagina: dict, resolucao: dict | None, falhas: list[str]) -> str:
         linhas.append("Por quê: " + "; ".join(porque))
     anexos = pagina.get("anexos") or []
     if anexos:
-        linhas.append(f"📎 {len(anexos)} anexo(s): " + ", ".join(_rotulo_anexo(a) for a in anexos))
+        linhas.append(f"📎 {len(anexos)} anexo(s):" + "".join(f"\n• {_rotulo_anexo(a)}" for a in anexos))
+    if aviso_mascarado:                                   # o que o meuPlano tirou do texto (nunca o valor)
+        linhas.append(f"🔒 {aviso_mascarado}")
     if falhas:
         linhas.append("Não entraram:" + "".join(f"\n• {f}" for f in falhas))
     linhas.append(f"🔗 {pagina.get('link')}")
@@ -291,7 +375,7 @@ def _saida_da_prova(db, user, telefone, pagina: dict, resolucao: dict | None, fa
                     dados: dict) -> list[dict]:
     """A prova com os botões — ou, se a classificação ficou ambígua, UMA pergunta com as opções antes."""
     opcoes = (resolucao or {}).get("opcoes") or []
-    texto = prova(pagina, resolucao, falhas)
+    texto = prova(pagina, resolucao, falhas, dados.get("aviso_mascarado"))
     if (resolucao or {}).get("pergunta") and opcoes:
         dados = {**dados, "opcoes": opcoes}
         tok = _salvar(db, user, telefone, "pergunta_classificacao", dados, pagina["id"])
@@ -349,14 +433,19 @@ async def ensinar_bot(ctx, a: dict) -> dict:
     if not titulo or not conteudo:
         return {"erro": "Falta o título ou a estrutura."}
     correcao = None
+    aberto = _carregar(ctx.db, ctx.user.id)
     if a.get("wiki_id"):
-        aberto = _carregar(ctx.db, ctx.user.id)
         if aberto is None or aberto[0].mp_wiki_id != int(a["wiki_id"]) or "correcao" not in aberto[1]:
             return {"erro": "Essa correção não está mais aberta: peça para a pessoa tocar em «Corrigir» de novo."}
         dados = aberto[1]
         correcao = dados["correcao"]
         original = f"{dados['original']}\n\nCorreção: {correcao}"
     else:
+        if aberto is not None and aberto[0].estado in AGUARDANDO and not aberto[1].get("wiki_id"):
+            ctx.fluxo = [_msg(f"⏳ Ainda estou guardando «{aberto[1]['args']['titulo']}», esperando o meuPlano voltar. "
+                              "Mande este procedimento de novo depois que eu mandar a prova daquele (os arquivos "
+                              "ficam comigo 30 min).")]
+            return {"ok": False, "nota": "O sistema já disse à pessoa. Não escreva nada."}
         original = _original_do_pedido(ctx.pedido)
         dados = {}
     if not original.strip():
@@ -375,7 +464,8 @@ async def ensinar_bot(ctx, a: dict) -> dict:
     try:
         mp = cliente_meuplano(ctx.db, ctx.user.id, so_proprio=True)
     except SemConexao:
-        return {"erro": SEM_TOKEN}
+        ctx.fluxo = [_msg(SEM_TOKEN)]
+        return {"ok": False, "nota": "O sistema já disse à pessoa. Não escreva nada."}
     ctx.db.commit()
     args = {"titulo": titulo, "conteudo": conteudo, "categoria": a.get("categoria"), "nomes": _nomes(a)}
     if correcao is not None:
@@ -383,76 +473,188 @@ async def ensinar_bot(ctx, a: dict) -> dict:
                                        original)
     else:
         origem = f"gs:wa:{ctx.mensagem_id}" if getattr(ctx, "mensagem_id", None) else f"gs:user:{ctx.user.id}"
-        saidas = await _criar(ctx.db, ctx.user, ctx.telefone, mp, args, original, origem, ctx.pedido)
+        # os arquivos: os SOLTOS (guardados no banco à espera de "de quê é o wiki") e os da memória (desta conversa)
+        # …e os que esperavam o meuPlano para ir a uma página anterior: chegaram há pouco, são deste aprendizado
+        guardados = aberto is not None and (aberto[0].estado == "arquivos_soltos" or aberto[0].estado in AGUARDANDO)
+        soltos = aberto[1].get("arquivos") if guardados else []
+        links_soltos = aberto[1].get("links") if guardados else []
+        novo = {"original": original, "args": args, "origem": origem, "pedido": ctx.pedido,
+                "arquivos": _juntar(soltos, _refs_da_memoria(ctx.telefone, ctx.pedido)),
+                "links": list(dict.fromkeys([*(links_soltos or []), *links(ctx.pedido)])), "falhas": []}
+        saidas = await levar(ctx.db, ctx.user, ctx.telefone, mp, novo)
     if isinstance(saidas, dict):
         return saidas
-    ctx.fluxo = saidas
-    return {"ok": True, "nota": "O sistema mandou a prova com os botões. Escreva no máximo uma linha."}
+    ctx.fluxo = saidas            # tudo o que sai daqui é do SISTEMA: a IA não tenta de novo nem reescreve
+    return {"ok": True, "nota": "O sistema mandou a resposta. Escreva no máximo uma linha."}
 
 
-async def _criar(db, user, telefone: str, mp, args: dict, original: str, origem: str, pedido: str):
+def _transitorio(ex: Exception) -> bool:
+    """O meuPlano (ou o gateway) fora do ar ou no meio de um deploy: tentar de novo resolve."""
+    if isinstance(ex, httpx.HTTPStatusError):
+        return ex.response.status_code >= 500
+    if isinstance(ex, whatsapp.GatewayIndisponivel):
+        return getattr(ex, "status", None) in (None, 502, 503, 504)
+    return isinstance(ex, httpx.HTTPError)
+
+
+async def levar(db, user, telefone: str, mp, dados: dict) -> list[dict]:
+    """Leva o ensino ao meuPlano: cria a página (se ainda não), sobe os anexos e os links e manda a prova. Com o
+    meuPlano fora do ar no meio, guarda o que falta no BANCO (`aguardando_meuplano`, sobrevive a deploy do GS) e
+    `reenviar_pendentes` continua; nada do que a pessoa mandou se perde. Devolve sempre as mensagens do sistema."""
     from app.services.integracoes import detalhe_do_upstream
-    corpo = {"titulo": args["titulo"], "conteudo": args["conteudo"], "texto_original": original, "canal": "whatsapp",
-             "origem_ref": origem[:120], "categoria": args.get("categoria"), "nomes": args.get("nomes") or {}}
-    dados = {"original": original, "args": args, "origem": origem, "pedido": pedido}
+    dados = {**dados}
+    if not dados.get("wiki_id"):
+        a = dados["args"]
+        corpo = {"titulo": a["titulo"], "conteudo": a["conteudo"], "texto_original": dados["original"],
+                 "canal": "whatsapp", "origem_ref": dados["origem"][:120], "categoria": a.get("categoria"),
+                 "nomes": a.get("nomes") or {}}
+        try:
+            pagina = await mp.wiki_ensinar(corpo)
+        except (httpx.HTTPError, whatsapp.GatewayIndisponivel) as ex:
+            if _transitorio(ex):
+                return _aguardar(db, user, telefone, dados, primeira=True)
+            if isinstance(ex, httpx.HTTPStatusError) and ex.response.status_code == 403:
+                return [_msg(SEM_PERMISSAO)]
+            # a recusa (o texto que é SÓ credencial, a validação): a frase de lá, e os arquivos ficam guardados à
+            # espera do próximo «ensina o bot» (o rascunho não se perde)
+            motivo = str(detalhe_do_upstream(ex.response) if isinstance(ex, httpx.HTTPStatusError) else ex)
+            if dados.get("arquivos") or dados.get("links"):
+                _salvar(db, user, telefone, "arquivos_soltos", {"arquivos": dados.get("arquivos") or [],
+                                                               "links": dados.get("links") or []}, None)
+                motivo += (f" Guardei {len(dados.get('arquivos') or []) + len(dados.get('links') or [])} anexo(s) "
+                           "por 30 min: mande o procedimento de novo e eles vão junto.")
+            return [_msg(f"❌ O meuPlano não gravou: {motivo}")]
+        dados["wiki_id"], dados["titulo"] = pagina["id"], pagina.get("titulo")
+        dados["resolucao"] = pagina.get("resolucao")
+        dados["aviso_mascarado"] = pagina.get("aviso_mascarado")
+    falhas, faltam, faltam_links, _ = await _subir(mp, dados["wiki_id"], telefone, dados.get("arquivos") or [],
+                                                   dados.get("links") or [])
+    dados["falhas"] = [*(dados.get("falhas") or []), *falhas]
+    dados["arquivos"], dados["links"] = faltam, faltam_links
+    if faltam or faltam_links:
+        return _aguardar(db, user, telefone, dados, primeira="tentativas" not in dados)
     try:
-        pagina = await mp.wiki_ensinar(corpo)
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code == 403:
-            return {"erro": SEM_PERMISSAO}
-        if e.response.status_code < 500:
-            return {"erro": f"O meuPlano recusou: {str(detalhe_do_upstream(e.response) or e.response.status_code)}"}
-        _salvar(db, user, telefone, "sem_conexao", dados, None)
-        return [_msg(FORA_DO_AR)]
-    except httpx.HTTPError:
-        _salvar(db, user, telefone, "sem_conexao", dados, None)
-        return [_msg(FORA_DO_AR)]
-    falhas = await subir_anexos(mp, pagina["id"], telefone, pedido)
-    try:
-        relida = await mp.wiki_pagina(pagina["id"])
-    except httpx.HTTPError:
-        relida = pagina
-    return _saida_da_prova(db, user, telefone, relida, pagina.get("resolucao"), falhas, {**dados, "falhas": falhas})
+        relida = await mp.wiki_pagina(dados["wiki_id"])
+    except (httpx.HTTPError, whatsapp.GatewayIndisponivel):
+        relida = None
+    if relida is None:
+        return _aguardar(db, user, telefone, dados, primeira="tentativas" not in dados)
+    fim = {k: v for k, v in dados.items() if k not in ("arquivos", "links", "tentativas", "proxima_em")}
+    return _saida_da_prova(db, user, telefone, relida, dados.get("resolucao"), dados["falhas"], fim)
 
 
-async def subir_anexos(mp, wiki_id: int, telefone: str, pedido: str) -> list[str]:
-    """Fotos e vídeos (`assistente_fotos`), arquivos (ZIP, RAR, Word; o PDF só se o pedido o cita) e os links do
-    texto. Devolve o que NÃO entrou, com o motivo; o que entrou sai da memória."""
+def _aguardar(db, user, telefone: str, dados: dict, primeira: bool) -> list[dict]:
+    n = len(dados.get("arquivos") or []) + len(dados.get("links") or [])
+    if primeira:
+        dados["tentativas"] = 0
+        dados["proxima_em"] = (_agora() + timedelta(seconds=ESPERAS_S[0])).isoformat()
+    _salvar(db, user, telefone, "aguardando_meuplano", dados, dados.get("wiki_id"))
+    return [_msg(_fora_do_ar(n, dados.get("titulo") if dados.get("wiki_id") else None))] if primeira else []
+
+
+async def _subir(mp, wiki_id: int, telefone: str, refs: list[dict], urls: list[str]):
+    """Sobe cada arquivo (baixado do gateway na hora; o meuPlano decide o tipo pelos bytes, ninguém abre) e cada link.
+    Devolve `(falhas, refs_que_faltam, links_que_faltam, entraram)`: `entraram` são os anexos como o meuPlano os gravou
+    (tipo pelos bytes e a marca de risco); o que faltou por o meuPlano ou o gateway estar fora fica
+    para a próxima volta; a recusa (o tipo, o teto) vira a frase na prova. O que entrou sai da memória."""
     from app.services.integracoes import detalhe_do_upstream
     falhas: list[str] = []
-    citados = set(re.findall(r"«([^»]+)»", pedido or ""))
-    arquivos = [("foto", f) for f in fotos.recebidas(telefone)] + [
-        ("arq", a) for a in recebidos(telefone)
-        if not (a["nome"].lower().endswith(".pdf") or str(a.get("mime") or "").startswith("application/pdf"))
-        or a["nome"] in citados]
-    for i, (de, f) in enumerate(arquivos, 1):
+    faltam: list[dict] = []
+    entraram: list[dict] = []
+    for i, f in enumerate(refs, 1):
         nome = f.get("nome") or f"whatsapp-{i}"
         try:
             conteudo, tipo = await whatsapp.baixar_midia(f["id"])
-            if de == "foto":
+            if f.get("foto"):
                 tipo = tipo or ("video/mp4" if f.get("video") else "image/jpeg")
-                nome = f"whatsapp-{i}.{tipo.split('/')[-1].split(';')[0]}"
-            await mp.wiki_anexar(wiki_id, nome, conteudo, tipo, f.get("legenda"))
-        except whatsapp.GatewayIndisponivel:
-            falhas.append(f"«{nome}»: não consegui baixar do WhatsApp (ele me entrega no máximo 16 MB por arquivo; "
-                          "maior que isso ainda não tem caminho pelo bot)")
-            continue
-        except httpx.HTTPStatusError as e:
-            falhas.append(str(detalhe_do_upstream(e.response) or f"«{nome}»: o meuPlano deu erro "
-                                                                 f"{e.response.status_code}"))
-            continue
+                nome = f"whatsapp-{f['id']}.{tipo.split('/')[-1].split(';')[0]}"
+            r = await mp.wiki_anexar(wiki_id, nome, conteudo, tipo or f.get("mime"), f.get("legenda"))
+            entraram.append({"filename": nome, **(r if isinstance(r, dict) else {})})
+        except whatsapp.GatewayIndisponivel as ex:
+            if getattr(ex, "status", None) == 413:
+                falhas.append(f"«{nome}»: {GRANDE}")
+            elif _transitorio(ex):
+                faltam.append(f)
+                continue
+            else:
+                falhas.append(f"«{nome}»: não consegui baixar do WhatsApp (o arquivo pode ter vencido lá)")
+        except httpx.HTTPStatusError as ex:
+            if _transitorio(ex):
+                faltam.append(f)
+                continue
+            falhas.append(str(detalhe_do_upstream(ex.response) or f"«{nome}»: o meuPlano deu erro "
+                                                                  f"{ex.response.status_code}"))
         except httpx.HTTPError:
-            falhas.append(f"«{nome}»: o meuPlano não respondeu a tempo (pode ter entrado: confira)")
+            faltam.append(f)
             continue
-        (fotos._tirar if de == "foto" else _tirar)(telefone, f["id"])
-    for u in links(pedido):
+        (fotos._tirar if f.get("foto") else _tirar)(telefone, f["id"])
+    faltam_links: list[str] = []
+    for u in urls:
         try:
             await mp.wiki_link(wiki_id, u)
-        except httpx.HTTPStatusError as e:
-            falhas.append(str(detalhe_do_upstream(e.response) or f"o link {u}: erro {e.response.status_code}"))
+            entraram.append({"tipo": "link", "url": u})
+        except httpx.HTTPStatusError as ex:
+            if _transitorio(ex):
+                faltam_links.append(u)
+            else:
+                falhas.append(str(detalhe_do_upstream(ex.response) or f"o link {u}: erro {ex.response.status_code}"))
         except httpx.HTTPError:
-            falhas.append(f"o link {u}: o meuPlano não respondeu a tempo (pode ter entrado: confira)")
-    return falhas
+            faltam_links.append(u)
+    return falhas, faltam, faltam_links, entraram
+
+
+async def reenviar_pendentes(db: Session) -> int:
+    """A volta de um minuto (`main.py`): o ensino que esperava o meuPlano voltar é levado de novo, no intervalo de
+    `ESPERAS_S`; deu certo, a prova vai à pessoa pelo WhatsApp. A linha é tomada pelo `tok` (`UPDATE … WHERE tok`):
+    duas instâncias no deploy não criam a página duas vezes. Devolve quantos foram tentados."""
+    from sqlalchemy import update
+
+    from app.models.user import User
+    n = 0
+    for e in db.scalars(select(EnsinoWiki).where(EnsinoWiki.estado.in_(AGUARDANDO))).all():
+        carregado = _carregar(db, e.gs_user_id)
+        if carregado is None:
+            continue
+        dados = carregado[1]
+        proxima = dados.get("proxima_em")
+        if not proxima or datetime.fromisoformat(proxima) > _agora():
+            continue
+        tomou = db.execute(update(EnsinoWiki).where(EnsinoWiki.id == e.id, EnsinoWiki.tok == e.tok)
+                           .values(tok=secrets.token_hex(3)))
+        db.commit()
+        if tomou.rowcount != 1:
+            continue
+        user = db.get(User, e.gs_user_id)
+        mp = _cliente(db, user) if user is not None and user.ativo else None
+        if mp is None:
+            continue
+        n += 1
+        dados["tentativas"] = int(dados.get("tentativas") or 0) + 1
+        saidas = await levar(db, user, e.telefone, mp, dados)
+        atual = db.scalar(select(EnsinoWiki).where(EnsinoWiki.id == e.id))
+        if atual is not None and atual.estado in AGUARDANDO:          # ainda fora: a próxima, ou desiste
+            d = json.loads(cripto.decifrar(atual.dados_cifrados))
+            if dados["tentativas"] < len(ESPERAS_S):
+                d["proxima_em"] = (_agora() + timedelta(seconds=ESPERAS_S[dados["tentativas"]])).isoformat()
+            else:
+                d["proxima_em"] = None
+                saidas = [_msg(DESISTI)]
+            d["tentativas"] = dados["tentativas"]
+            _salvar(db, user, e.telefone, atual.estado, d, atual.mp_wiki_id)
+        if saidas:
+            await _mandar(db, user, e.telefone, saidas, "[⏳ o ensino guardado, levado de novo ao meuPlano]")
+    return n
+
+
+async def _mandar(db, user, telefone: str, saidas: list[dict], pergunta: str) -> bool:
+    """O que o sistema manda fora do turno da pessoa (a volta de um minuto), com a linha no Log do bot."""
+    from app.services import assistente
+    from app.services import assistente_paradas as par
+    saiu = await par.enviar(telefone, saidas, guardar=lambda t: assistente._guardado(t, []))
+    assistente._registrar(db, telefone, user, "respondeu" if saiu else "erro", pergunta=pergunta,
+                          resposta=texto_de(saidas), ferramentas=["ensinar_bot"],
+                          erro=None if saiu else "A resposta do ensino não saiu pelo gateway.")
+    return saiu
 
 
 async def _corrigir_texto(db, user, telefone, mp, wiki_id: int, dados: dict, args: dict, original: str):
@@ -463,9 +665,12 @@ async def _corrigir_texto(db, user, telefone, mp, wiki_id: int, dados: dict, arg
                                         "motivo": "corrigido_texto"})
         pagina = await mp.wiki_pagina(wiki_id)
     except httpx.HTTPStatusError as e:
-        return {"erro": f"O meuPlano recusou: {str(detalhe_do_upstream(e.response) or e.response.status_code)}"}
+        if e.response.status_code >= 500:
+            return [_msg("O meuPlano está fora do ar agora; a correção não foi gravada. Mande de novo daqui a pouco.")]
+        return [_msg(f"❌ O meuPlano não gravou a correção: "
+                     f"{str(detalhe_do_upstream(e.response) or e.response.status_code)}")]
     except httpx.HTTPError:
-        return {"erro": "O meuPlano não respondeu agora; a correção não foi gravada. Peça para mandar de novo."}
+        return [_msg("O meuPlano está fora do ar agora; a correção não foi gravada. Mande de novo daqui a pouco.")]
     novos = {k: v for k, v in dados.items() if k not in ("correcao", "opcoes")}
     novos["original"] = original
     return _saida_da_prova(db, user, telefone, pagina, None, [], novos)
@@ -495,11 +700,14 @@ def _nomes_da_correcao(texto: str) -> dict:
 
 async def tratar(db: Session, user, telefone: str, evento: dict, texto: str | None):
     """O toque `wk:` e a resposta ao passo aberto. `None` = não é do ensino. `("saidas", [...])` = o sistema
-    responde; `("ia", texto)` = segue para a IA com este texto (a correção do texto, com a marca)."""
+    responde; `("ia", texto)` = segue para a IA com este texto (a correção do texto, com a marca; o assunto dos
+    arquivos soltos; a OS escolhida para a foto)."""
     botao = str(evento.get("botao") or "")
     aberto = _carregar(db, user.id) if (botao.startswith(PREFIXO) or texto) else None
     if botao.startswith(PREFIXO):
         _, tok, acao = (botao.split(":", 2) + ["", ""])[:3]
+        if aberto is not None and aberto[1].get("escolha", {}).get("tok") == tok:
+            return await _escolheu(db, user, telefone, aberto, acao)
         if aberto is None or aberto[0].tok != tok or aberto[0].mp_wiki_id is None:
             return "saidas", [_msg("Esse botão é de uma prova antiga do wiki — nada foi feito.")]
         return "saidas", await _tocar(db, user, telefone, aberto, acao)
@@ -507,16 +715,19 @@ async def tratar(db: Session, user, telefone: str, evento: dict, texto: str | No
         return None
     e, dados = aberto
     t = texto.strip()
-    expira = e.expira_em if e.expira_em.tzinfo else e.expira_em.replace(tzinfo=UTC)
-    if e.estado.startswith("corrigindo") and _agora() - (expira - VALIDADE) > CORRIGIR_EM:
+    if e.estado.startswith("corrigindo") and _agora() - _ultimo_passo(e) > CORRIGIR_EM:
         return None                                        # a resposta da correção vale 30 min; depois é outro assunto
-    if e.estado == "sem_conexao" and _norm(t).strip(" .!") in TENTAR_DE_NOVO:
+    if e.estado in AGUARDANDO and _norm(t).strip(" .!") in TENTAR_DE_NOVO:
         mp = _cliente(db, user)
         if mp is None:
             return "saidas", [_msg(SEM_TOKEN)]
-        saidas = await _criar(db, user, telefone, mp, dados["args"], dados["original"], dados["origem"],
-                              dados.get("pedido") or "")
-        return "saidas", ([_msg(saidas["erro"])] if isinstance(saidas, dict) else saidas)
+        saidas = await levar(db, user, telefone, mp, {k: v for k, v in dados.items() if k != "tentativas"})
+        return "saidas", saidas or [_msg(_fora_do_ar(len(dados.get("arquivos") or []), dados.get("titulo")))]
+    if _soltos(e) and not links_so(t):
+        # a resposta a "Quer guardar no wiki de quê?": vai à IA com a marca, e os arquivos guardados vão junto
+        nomes = ", ".join(_rotulo_ref(r) for r in dados.get("arquivos") or []) or ", ".join(dados.get("links") or [])
+        return "ia", (f"[📎 guardados à espera de um assunto do wiki: {nomes}. Se a mensagem diz de que é (ou traz o "
+                      f"procedimento), chame `ensinar_bot` só com as palavras dela; os anexos vão junto sozinhos] {t}")
     if e.estado == "corrigindo_titulo":
         mp = _cliente(db, user)
         if mp is None:
@@ -585,6 +796,158 @@ async def _tocar(db, user, telefone: str, aberto: tuple[EnsinoWiki, dict], acao:
     except httpx.HTTPError:
         return [_msg("Não consegui falar com o meuPlano agora. Toque de novo daqui a pouco.")]
     return [_msg("Esse botão não é desta prova — nada foi feito.")]
+
+
+# =========================================================================== o que chega DEPOIS (o mesmo aprendizado)
+def links_so(texto: str) -> bool:
+    """A mensagem é só link(s) (fora os do Google Maps)."""
+    t = _LINK.sub("", texto or "").strip(" \n.,;")
+    return bool(links(texto)) and not t
+
+
+async def _para_a_pagina(db, user, telefone: str, aberto: tuple[EnsinoWiki, dict], refs: list[dict],
+                         urls: list[str]) -> list[dict]:
+    """Anexa JÁ na página aberta (sem pedir de novo). meuPlano fora: guarda e a volta de um minuto leva."""
+    e, dados = aberto
+    mp = _cliente(db, user)
+    if mp is None:
+        return [_msg(SEM_TOKEN)]
+    titulo = dados.get("titulo") or dados.get("args", {}).get("titulo") or f"página {e.mp_wiki_id}"
+    falhas, faltam, faltam_links, entraram = await _subir(mp, e.mp_wiki_id, telefone, refs, urls)
+    if faltam or faltam_links:
+        pend = {**dados, "wiki_id": e.mp_wiki_id, "titulo": titulo, "arquivos": faltam, "links": faltam_links,
+                "falhas": falhas}
+        return _aguardar(db, user, telefone, pend, primeira=True)
+    try:
+        pagina = await mp.wiki_pagina(e.mp_wiki_id)
+    except (httpx.HTTPError, whatsapp.GatewayIndisponivel):
+        pagina = None
+    _salvar(db, user, telefone, e.estado, dados, e.mp_wiki_id, manter_tok=True)    # o passo segue; a validade renova
+    linhas = []
+    if entraram:
+        linhas.append(f"📎 Entrou na página «{(pagina or {}).get('titulo') or titulo}»:" +
+                      "".join(f"\n• {_rotulo_anexo(a)}" for a in entraram))
+    if falhas:
+        linhas.append("Não entraram:" + "".join(f"\n• {f}" for f in falhas))
+    if pagina is not None:
+        linhas.append(f"🔗 {pagina.get('link')}")
+    return [_msg("\n".join(linhas))]
+
+
+def _segurar(db, user, telefone: str, aberto, refs: list[dict], urls: list[str]) -> list[dict]:
+    """Sem página aberta: guarda no BANCO e pergunta UMA vez de que é o wiki (o que vier em 30 min vai junto)."""
+    antes = aberto[1] if aberto is not None and _soltos(aberto[0]) else {}
+    dados = {"arquivos": _juntar(antes.get("arquivos") or [], refs),
+             "links": list(dict.fromkeys([*(antes.get("links") or []), *urls]))}
+    _salvar(db, user, telefone, "arquivos_soltos", dados, None)
+    rotulos = ", ".join([_rotulo_ref(r) for r in refs] + urls)
+    if antes:
+        return [_msg(f"📎 Guardei {rotulos} junto.")]
+    return [_msg(f"📎 Guardei {rotulos}. Quer guardar no wiki de quê? Diga o assunto (ex.: «programação das SKCs dos "
+                 "trackers») ou mande o procedimento: o que chegar nos próximos 30 minutos vai junto.")]
+
+
+async def chegou_arquivo(db, user, telefone: str, evento: dict) -> list[dict] | None:
+    """O ZIP, o RAR, o EXE, o Word… que chega (com ou sem frase). Página aberta: entra nela já. Ensino esperando o
+    meuPlano: vai junto. Sem nada aberto: guardado no banco, e a pergunta curta de que é (a legenda, se houver, vai à
+    IA, que decide). `None` = segue o caminho de sempre (o PDF tem os dele)."""
+    ref = _ref_arquivo(evento)
+    if _e_pdf(ref):
+        return None
+    aberto = _carregar(db, user.id)
+    if aberto is not None and aberto[0].estado in AGUARDANDO:
+        e, dados = aberto
+        _salvar(db, user, telefone, e.estado, {**dados, "arquivos": _juntar(dados.get("arquivos") or [], [ref])},
+                e.mp_wiki_id, manter_tok=True)
+        return [_msg(f"📎 Guardei {_rotulo_ref(ref)} junto: vai quando o meuPlano voltar.")]
+    if aberto is not None and _ativo(aberto[0]):
+        return await _para_a_pagina(db, user, telefone, aberto, [ref], [])
+    if ref["legenda"]:
+        antes = aberto[1] if aberto is not None and _soltos(aberto[0]) else {}
+        _salvar(db, user, telefone, "arquivos_soltos", {"arquivos": _juntar(antes.get("arquivos") or [], [ref]),
+                                                       "links": antes.get("links") or []}, None)
+        return None                                        # a legenda vai à IA (o pedido pode estar nela)
+    return _segurar(db, user, telefone, aberto, [ref], [])
+
+
+async def chegou_links(db, user, telefone: str, texto: str) -> list[dict] | None:
+    """A mensagem que é SÓ link, com ensino aberto (página, esperando o meuPlano ou arquivos soltos)."""
+    if not links_so(texto):
+        return None
+    aberto = _carregar(db, user.id)
+    if aberto is None:
+        return None
+    e, dados = aberto
+    urls = links(texto)
+    if e.estado in AGUARDANDO:
+        _salvar(db, user, telefone, e.estado, {**dados, "links": list(dict.fromkeys([*(dados.get("links") or []),
+                                                                                       *urls]))},
+                e.mp_wiki_id, manter_tok=True)
+        return [_msg("🔗 Guardei o link junto: vai quando o meuPlano voltar.")]
+    if _ativo(e):
+        return await _para_a_pagina(db, user, telefone, aberto, [], urls)
+    if _soltos(e):
+        return _segurar(db, user, telefone, aberto, [], urls)
+    return None
+
+
+async def chegou_fotos(db, user, telefone: str) -> list[dict] | None:
+    """Fotos/vídeos SEM legenda com um ensino aberto: o SELETOR curto (a página do wiki, ou a OS do dia, ou outra
+    OS/tarefa), e o escolhido é salvo já. Ensino esperando o meuPlano: vai junto. `None` = o caminho de sempre."""
+    lista = fotos.recebidas(telefone)
+    if not lista or any(f.get("legenda") for f in lista):
+        return None
+    aberto = _carregar(db, user.id)
+    if aberto is None:
+        return None
+    e, dados = aberto
+    refs = [_ref_foto(f) for f in lista]
+    if e.estado in AGUARDANDO:
+        _salvar(db, user, telefone, e.estado, {**dados, "arquivos": _juntar(dados.get("arquivos") or [], refs)},
+                e.mp_wiki_id, manter_tok=True)
+        return [_msg(f"📷 Guardei {fotos.quantos(lista)} junto: vai quando o meuPlano voltar.")]
+    if not (_ativo(e) or _soltos(e)):
+        return None
+    os_ = None
+    mp = _cliente(db, user)
+    if mp is not None:
+        try:
+            os_ = await asyncio.wait_for(fotos.os_atual(db, user, mp), timeout=8)
+        except Exception:                                  # noqa: BLE001 — sem a OS do dia, o botão genérico
+            os_ = None
+    titulo = (dados.get("titulo") or dados.get("args", {}).get("titulo")) if _ativo(e) else None
+    tok = secrets.token_hex(3)
+    escolha = {"tok": tok, "refs": refs, "os": os_ and {"os": os_["os_id"], "tarefa": os_["id"],
+                                                        "usina": os_.get("plant_name")}}
+    _salvar(db, user, telefone, e.estado, {**dados, "escolha": escolha}, e.mp_wiki_id, manter_tok=True)
+    botoes = [("mw", "📘 No wiki" if titulo else "📘 No wiki, junto")]
+    if os_ is not None:
+        botoes.append(("mo", f"📋 OS {os_['os_id']}"[:20]))
+    botoes.append(("mx", "📋 Outra OS/tarefa"))
+    onde = f"no wiki «{titulo}»" if titulo else "no wiki, junto com o que você mandou"
+    os_txt = (f", na OS {os_['os_id']}" + (f" de {os_['plant_name']}" if os_.get("plant_name") else "")
+              if os_ is not None else "")
+    return [_msg(f"Onde guardo {fotos.quantos(lista)}? {onde}{os_txt}, ou em outra OS/tarefa?",
+                 [(f"{PREFIXO}{tok}:{a}", t) for a, t in botoes])]
+
+
+async def _escolheu(db, user, telefone: str, aberto: tuple[EnsinoWiki, dict], acao: str):
+    """O toque no seletor das fotos/vídeos: o wiki salva JÁ; a OS segue para a IA com o alvo dito."""
+    e, dados = aberto
+    escolha = dados.pop("escolha")
+    refs = escolha.get("refs") or []
+    _salvar(db, user, telefone, e.estado, dados, e.mp_wiki_id, manter_tok=True)
+    if acao == "mw":
+        if _ativo(e):
+            return "saidas", await _para_a_pagina(db, user, telefone, (e, dados), refs, [])
+        return "saidas", _segurar(db, user, telefone, (e, dados) if _soltos(e) else None, refs, [])
+    vistos = {f["id"] for f in fotos.recebidas(telefone)}
+    if not any(r["id"] in vistos for r in refs):
+        return "saidas", [_msg("As fotos/vídeos desta escolha já não estão comigo (passaram 30 min). Mande de novo.")]
+    if acao == "mo" and escolha.get("os"):
+        o = escolha["os"]
+        return "ia", f"{fotos.mensagem(telefone)} Anexar na OS {o['os']}, tarefa {o['tarefa']} (a pessoa escolheu)."
+    return "ia", f"{fotos.mensagem(telefone)} A pessoa quer numa OS ou tarefa: pergunte qual."
 
 
 def texto_de(saidas: list[dict]) -> str:

@@ -97,6 +97,7 @@ async def enviar_conteudo(*, token: str, phone_number_id: str, telefone: str, ti
 
 #: O maior arquivo que o gateway baixa para alguém (nota de voz tem poucos KB).
 TETO_DO_ARQUIVO = 16 * 1024 * 1024
+GRANDE_DEMAIS = "Arquivo grande demais."
 
 
 async def baixar_midia(*, token: str, media_id: str) -> tuple[bytes | None, str | None, str | None]:
@@ -111,14 +112,14 @@ async def baixar_midia(*, token: str, media_id: str) -> tuple[bytes | None, str 
             if r.status_code >= 400 or not isinstance(dados, dict) or not dados.get("url"):
                 return None, None, _ler_erro(dados)[1] or f"A Meta respondeu {r.status_code}."
             if int(dados.get("file_size") or 0) > TETO_DO_ARQUIVO:
-                return None, None, "Arquivo grande demais."
+                return None, None, GRANDE_DEMAIS
             arquivo = await cliente.get(dados["url"], headers=cabecalho)
     except (httpx.HTTPError, ValueError) as exc:
         return None, None, f"Não deu para baixar o arquivo da Meta: {exc}"
     if arquivo.status_code >= 400:
         return None, None, f"A Meta respondeu {arquivo.status_code} ao entregar o arquivo."
     if len(arquivo.content) > TETO_DO_ARQUIVO:
-        return None, None, "Arquivo grande demais."
+        return None, None, GRANDE_DEMAIS
     return arquivo.content, dados.get("mime_type"), None
 
 

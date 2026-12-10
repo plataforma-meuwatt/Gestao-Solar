@@ -241,6 +241,24 @@ async def _rodar_central_de_minuto_em_minuto() -> None:
         await asyncio.sleep(central.VOLTA_S)
 
 
+async def _rodar_ensino_wiki_de_minuto_em_minuto() -> None:
+    """ENSINAR O BOT: o ensino que esperava o meuPlano voltar (deploy, 502) é levado de novo, com a prova à pessoa
+    (`assistente_wiki.reenviar_pendentes`; a linha é tomada no banco, dois processos não criam a página duas vezes)."""
+    from app.core.db import SessionLocal
+    from app.services import assistente_wiki
+
+    await asyncio.sleep(_FOLEGO_DO_BOOT_S)
+    while True:
+        try:
+            with SessionLocal() as db:
+                await assistente_wiki.reenviar_pendentes(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            _log.exception("ensino do wiki: a volta falhou; a próxima continua agendada")
+        await asyncio.sleep(assistente_wiki.VOLTA_S)
+
+
 @asynccontextmanager
 async def _ciclo_de_vida(_app: FastAPI):
     """As sessões com os upstreams vivem enquanto o processo vive (keep-alive, ver
@@ -254,6 +272,7 @@ async def _ciclo_de_vida(_app: FastAPI):
             tarefas.append(asyncio.create_task(_rodar_automacoes_de_minuto_em_minuto()))
         if not settings.gs_central_desligada:
             tarefas.append(asyncio.create_task(_rodar_central_de_minuto_em_minuto()))
+        tarefas.append(asyncio.create_task(_rodar_ensino_wiki_de_minuto_em_minuto()))
     yield
     for tarefa in tarefas:
         tarefa.cancel()

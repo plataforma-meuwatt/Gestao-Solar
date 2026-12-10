@@ -21,8 +21,8 @@ class EnsinoWiki(Base):
     empresa_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     telefone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     mp_wiki_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    #: sem_conexao | pergunta_classificacao | prova | corrigir | corrigindo_titulo | corrigindo_classificacao |
-    #: corrigindo_texto | validado | descartado
+    #: aguardando_meuplano (o antigo sem_conexao) | arquivos_soltos | pergunta_classificacao | prova | corrigir |
+    #: corrigindo_titulo | corrigindo_classificacao | corrigindo_texto | validado | descartado
     estado: Mapped[str] = mapped_column(String(32))
     #: muda a cada pergunta: o toque num botão de uma prova antiga não mexe na de agora
     tok: Mapped[str] = mapped_column(String(16))

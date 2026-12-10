@@ -628,16 +628,42 @@ dono de usina não ensina.
   (`gs:wa:<id>`) e o texto original inteiro. Rascunho fica fora do índice da IA do meuPlano.
 - **Os anexos** vão para a página:
   - fotos e vídeos (`assistente_fotos`);
-  - arquivos guardados na chegada (`wiki.guardar`; o PDF só quando o pedido o cita);
+  - arquivos (ZIP, RAR, EXE/MSI, Word; o PDF só quando o pedido o cita), guardados na chegada;
   - os links do texto.
-  - O tipo e o teto são decididos LÁ, pelos bytes. O que não entrou aparece na prova com o motivo.
+  - O tipo, o teto e a MARCA DE RISCO (executável, compactado) são decididos LÁ, pelos bytes e pelo dado
+    `wiki_ensino`; a prova repete a marca. O que não entrou aparece na prova com o motivo.
+- **Nunca "não abro esse tipo de arquivo"** (o caso do Renan, 10/12 13:00: «Drives RS-232.zip» e
+  «SKC_Service_Console.exe»). O arquivo que chega, com ou sem frase, passa por `wiki.chegou_arquivo`:
+  - com uma página aberta (até 30 min do último passo, `MESMO_APRENDIZADO`), entra nela JÁ;
+  - com o ensino esperando o meuPlano, vai junto;
+  - sem nada aberto, fica GUARDADO NO BANCO (`arquivos_soltos`) com a pergunta curta "Quer guardar no wiki de quê?",
+    e a resposta vai à IA com a marca «[📎 guardados à espera…]»: a frase mágica não é exigida.
+  - A mensagem que é só link segue a mesma régua (`chegou_links`).
+- **Foto e vídeo sem legenda com um ensino aberto** recebem o SELETOR (`chegou_fotos`, botões
+  `wk:<tok>:mw|mo|mx`): «No wiki» salva já; «OS <n>» (a OS do dia, `fotos.os_atual`) e «Outra OS/tarefa» seguem
+  para a IA com o alvo, no caminho de sempre do `anexar_fotos` (com o Sim). O seletor guarda o próprio `tok` em
+  `dados.escolha` e não muda o da prova: os botões da prova seguem valendo.
+- **Toda saída do ensino é do SISTEMA** (`ctx.fluxo`): a recusa do meuPlano não volta mais à IA (ela tentava de novo
+  três vezes). O 400 de "texto só credencial" é a frase de lá, e os arquivos ficam guardados para o próximo pedido.
+  O meuPlano MASCARA a credencial ("•••• (guardado em Acessos da usina)") e devolve `aviso_mascarado`, que a prova
+  repete com 🔒 (meuPlano `5932583c`). A máscara do bot (`_sem_credencial`/`_sem_numeros`) só mexe no Log do bot e na
+  cópia do gateway: não barra o ensino.
+- **meuPlano fora do ar (deploy, 502)**: `wiki.levar` guarda no banco o que falta (`aguardando_meuplano`: o texto, os
+  ids das mensagens dos arquivos, os links e a página, se já nasceu) e avisa "⏳ … guardei"; a volta de
+  `main._rodar_ensino_wiki_de_minuto_em_minuto` (a cada `VOLTA_S`) tenta de novo em `ESPERAS_S` (1, 2, 4, 8 e 15 min),
+  cria a página e/ou sobe o que faltou e MANDA A PROVA sozinha (com a linha no Log do bot). Esgotadas as esperas,
+  avisa e fica o «tentar de novo» (12 h). Os arquivos são baixados de novo do gateway pelo id: sobrevivem a deploy do
+  GS. A linha é tomada pelo `tok` (`UPDATE … WHERE tok`): dois processos não criam a página duas vezes.
+- **O teto é o do gateway**: 16 MB por arquivo (`whatsapp/gateway/meta/graph.py`, `TETO_DO_ARQUIVO`; a Meta aceita
+  documento maior). Acima dele o gateway responde **413** (antes, 502, que se confundia com "a Meta falhou") e a prova
+  diz para mandar o LINK do arquivo, que entra como link.
 - **A prova é montada pelo código** a partir da página RELIDA, com os botões `wk:<tok>:ok|corrigir|descartar`. O
   `tok` muda a cada passo, e botão velho não faz nada. «Está certo» VALIDA e indexa. Corrigir aceita título,
   classificação ou texto; o texto volta à IA com o original.
-- **O estado** mora em `gs_wiki_ensinos`: cifrado, um por pessoa, 12 h. Ali fica o texto, nunca a página. Com o
-  meuPlano fora do ar, o texto é guardado e «tentar de novo» recupera.
+- **O estado** mora em `gs_wiki_ensinos`: cifrado, um por pessoa, 12 h. Ali ficam o texto e as REFERÊNCIAS dos
+  arquivos (o id da mensagem no gateway), nunca a página nem os bytes.
 - **O gancho** é `wiki.tratar`, chamado em `_atender` antes do zelador e do "botão de resumo antigo".
-- **Pendente:** arquivo de mais de 16 MB (link de envio), antivírus e o banco de perguntas com os casos novos.
+- **Pendente:** o link de envio para arquivo de mais de 16 MB, antivírus e o banco de perguntas com os casos novos.
 
 ### O GS é o autenticador da família, e guarda cada acesso (Plano Casa GS, 24/11/2026)
 
