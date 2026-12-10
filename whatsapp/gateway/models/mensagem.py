@@ -117,6 +117,10 @@ class Mensagem(Base):
     gs_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     conteudo_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    #: A chave de quem pediu o envio (a Central do BFF: `central:<envio>:<canal>`). Única: pedir de novo com a mesma
+    #: chave devolve a mensagem da primeira vez, sem chamar a Meta (o BFF que caiu no meio repete sem duplicar).
+    idempotencia: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+
     criada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

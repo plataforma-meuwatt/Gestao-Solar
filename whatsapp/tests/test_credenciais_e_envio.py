@@ -110,6 +110,44 @@ async def test_envio_grava_a_linha_antes_e_marca_o_wamid(db, credencial, monkeyp
     assert m.wamid == "wamid.ENVIADA" and m.direcao == "saida" and m.telefone == "+5516999998888"
 
 
+async def test_a_mesma_chave_de_idempotencia_sai_uma_vez_so(db, credencial, monkeypatch):
+    """A Central do BFF repete a tentativa que ficou pela metade com a MESMA chave: a Meta é chamada uma vez."""
+    chamadas = []
+
+    async def _graph(**_k):
+        chamadas.append(_k)
+        return graph.Resposta(ok=True, wamid=f"wamid.{len(chamadas)}")
+
+    monkeypatch.setattr(graph, "enviar_conteudo", _graph)
+    pedir = lambda chave: svc_envio.enviar_conteudo(                    # noqa: E731
+        db, telefone="+5516999998888", tipo="text", conteudo={"body": "Status"}, texto="Status",
+        origem="central:1", idempotencia=chave)
+    r1 = await pedir("central:7:whatsapp_texto:0")
+    r2 = await pedir("central:7:whatsapp_texto:0")
+    r3 = await pedir("central:8:whatsapp_texto:0")
+    assert len(chamadas) == 2
+    assert (r1.id, r1.wamid, r1.ok) == (r2.id, "wamid.1", True)
+    assert r3.wamid == "wamid.2" and r3.id != r1.id
+    assert db.query(Mensagem).filter(Mensagem.idempotencia.is_not(None)).count() == 2
+
+
+async def test_chave_repetida_com_a_primeira_pela_metade_nao_manda_de_novo(db, credencial, monkeypatch):
+    chamadas = []
+
+    async def _graph(**_k):
+        chamadas.append(_k)
+        return graph.Resposta(ok=True, wamid="wamid.X")
+
+    monkeypatch.setattr(graph, "enviar_conteudo", _graph)
+    db.add(Mensagem(direcao="saida", wa_id="5516999998888", telefone="+5516999998888", tipo="text",
+                    texto="Status", ocorrida_em=__import__("datetime").datetime.now(), status="pendente",
+                    idempotencia="central:9:whatsapp_texto:0"))
+    db.commit()
+    r = await svc_envio.enviar_conteudo(db, telefone="+5516999998888", tipo="text", conteudo={"body": "x"},
+                                        texto="x", idempotencia="central:9:whatsapp_texto:0")
+    assert chamadas == [] and r.ok is False and r.status == "pendente"
+
+
 async def test_recusa_da_meta_vira_linha_falhou_com_motivo(db, credencial, monkeypatch):
     async def _graph(**_k):
         return graph.Resposta(ok=False, erro_codigo="131047", erro_detalhe="fora da janela")

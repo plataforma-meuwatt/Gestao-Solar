@@ -175,7 +175,7 @@ async def templates() -> list[dict[str, Any]]:
 
 async def enviar_template(
     *, telefone: str, template: str, parametros: list[str], origem: str | None = None,
-    evento_em: datetime | str | None,
+    evento_em: datetime | str | None, idioma: str | None = None, idempotencia: str | None = None,
 ) -> dict[str, Any]:
     """O modelo aprovado na Meta: sempre aviso, então `evento_em` (a hora do EVENTO) é obrigatória; sem ela, ou com
     mais de 1 h, não sai (`trava_de_horario`)."""
@@ -191,6 +191,8 @@ async def enviar_template(
             "template": template,
             "parametros": parametros,
             "origem": origem,
+            **({"idioma": idioma} if idioma else {}),
+            **({"idempotencia": idempotencia} if idempotencia else {}),
         },
     )
 
@@ -204,9 +206,10 @@ async def enviar_conteudo(
     botoes: list[dict[str, str]] | None = None, guardar: str | None = None,
     formulario: dict[str, Any] | None = None, cadastro: dict[str, Any] | None = None,
     lista: dict[str, Any] | None = None, avaliacao: dict[str, Any] | None = None,
-    evento_em: datetime | str | None = None,
+    evento_em: datetime | str | None = None, idempotencia: str | None = None,
 ) -> dict[str, Any]:
-    """`tipo`: text | document | image | botoes | formulario (`{token, titulo, opcoes, marcados, aviso}`). Arquivo vai em base64 para o gateway subir na
+    """`idempotencia`: pedir de novo com a mesma chave devolve a mensagem da primeira vez (o gateway não manda outra).
+    `tipo`: text | document | image | botoes | formulario (`{token, titulo, opcoes, marcados, aviso}`). Arquivo vai em base64 para o gateway subir na
     Meta; `botoes` (até 3, `{id, titulo}`) vão com o `texto` numa mensagem interativa; `lista` (tipo `lista`:
     `{botao, secao, linhas: [{id, titulo, descricao}]}`, até 10 linhas) é a lista interativa. `guardar`: o que
     o gateway guarda no lugar do `texto` (a resposta sem as senhas; a Meta recebe a inteira).
@@ -225,6 +228,7 @@ async def enviar_conteudo(
         **({"guardar": guardar} if guardar else {}),
         **({"formulario": formulario} if formulario else {}), **({"cadastro": cadastro} if cadastro else {}),
         **({"avaliacao": avaliacao} if avaliacao else {}),
+        **({"idempotencia": idempotencia} if idempotencia else {}),
     })
 
 

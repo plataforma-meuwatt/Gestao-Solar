@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from gateway.core.telefone import TelefoneInvalido, normalizar
@@ -44,10 +46,11 @@ async def enviar_template(
     parametros: list[str],
     idioma: str = "pt_BR",
     origem: str | None = None,
+    idempotencia: str | None = None,
 ) -> Envio:
     return await _registrar_e_enviar(
         db, telefone, tipo="template", template=template,
-        texto=" · ".join(str(p) for p in parametros) or None, origem=origem,
+        texto=" · ".join(str(p) for p in parametros) or None, origem=origem, idempotencia=idempotencia,
         chamada=lambda cred, destino: graph.enviar_template(
             token=cred.token or "", phone_number_id=cred.phone_number_id or "", telefone=destino,
             template=template, parametros=parametros, idioma=idioma),
@@ -56,10 +59,11 @@ async def enviar_template(
 
 async def enviar_conteudo(
     db: Session, *, telefone: str, tipo: str, conteudo: dict, texto: str | None, origem: str | None = None,
+    idempotencia: str | None = None,
 ) -> Envio:
     """Texto, documento ou imagem — a RESPOSTA do assistente (janela de 24 h)."""
     return await _registrar_e_enviar(
-        db, telefone, tipo=tipo, template=None, texto=texto, origem=origem,
+        db, telefone, tipo=tipo, template=None, texto=texto, origem=origem, idempotencia=idempotencia,
         chamada=lambda cred, destino: graph.enviar_conteudo(
             token=cred.token or "", phone_number_id=cred.phone_number_id or "", telefone=destino,
             tipo=tipo, conteudo=conteudo),
@@ -76,9 +80,19 @@ def credencial_de_envio(db: Session):
     return cred
 
 
+def _ja_pedido(m: Mensagem) -> Envio:
+    """A mensagem da primeira vez com esta chave, como foi (`pendente` = PODE ter saído: quem chama não repete)."""
+    return Envio(id=m.id, ok=m.status not in ("falhou", "pendente"), wamid=m.wamid, status=m.status,
+                 erro=m.erro_detalhe if m.status == "falhou" else (
+                     "esta chave já foi pedida e não se sabe se saiu" if m.status == "pendente" else None))
+
+
 async def _registrar_e_enviar(db: Session, telefone: str, *, tipo: str, template: str | None,
-                              texto: str | None, origem: str | None, chamada) -> Envio:
+                              texto: str | None, origem: str | None, chamada,
+                              idempotencia: str | None = None) -> Envio:
     cred = credencial_de_envio(db)
+    if idempotencia and (ja := db.scalar(select(Mensagem).where(Mensagem.idempotencia == idempotencia))):
+        return _ja_pedido(ja)
     try:
         destino = normalizar(telefone)
     except TelefoneInvalido as exc:
@@ -97,9 +111,17 @@ async def _registrar_e_enviar(db: Session, telefone: str, *, tipo: str, template
         status="pendente",
         status_em=agora,
         origem=origem,
+        idempotencia=idempotencia,
     )
     db.add(mensagem)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:                                 # o mesmo pedido, ao mesmo tempo, por outro caminho
+        db.rollback()
+        ja = db.scalar(select(Mensagem).where(Mensagem.idempotencia == idempotencia))
+        if ja is None:
+            raise
+        return _ja_pedido(ja)
     db.refresh(mensagem)
 
     r = await chamada(cred, destino)

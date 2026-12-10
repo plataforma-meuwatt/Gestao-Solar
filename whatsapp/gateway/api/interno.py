@@ -152,6 +152,8 @@ class TemplateIn(BaseModel):
     idioma: str = "pt_BR"
     #: Quem pediu: `bff`, `robo`… Aparece no histórico e separa o que o motor mandou.
     origem: str | None = None
+    #: Pedir de novo com a mesma chave devolve a mensagem da primeira vez, sem mandar outra.
+    idempotencia: str | None = Field(default=None, max_length=120)
 
 
 class EnvioOut(BaseModel):
@@ -178,6 +180,7 @@ async def enviar_template(corpo: TemplateIn, db: Session = Depends(get_db)) -> E
             parametros=corpo.parametros,
             idioma=corpo.idioma,
             origem=corpo.origem,
+            idempotencia=corpo.idempotencia,
         )
     except svc_envio.EnvioIndisponivel as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
@@ -290,6 +293,8 @@ class ConteudoIn(BaseModel):
     #: O que fica GUARDADO aqui no lugar do `texto`, que vai inteiro à Meta: a resposta sem as senhas que ela
     #: revela (o bot pede ao meuPlano a senha de um equipamento; a pessoa recebe, o banco daqui não guarda).
     guardar: str | None = Field(default=None, max_length=4096)
+    #: Pedir de novo com a mesma chave devolve a mensagem da primeira vez, sem mandar outra.
+    idempotencia: str | None = Field(default=None, max_length=120)
 
 
 @router.post("/conteudo", response_model=EnvioOut, dependencies=[Depends(_porta)])
@@ -386,7 +391,7 @@ async def enviar_conteudo(corpo: ConteudoIn, db: Session = Depends(get_db)) -> E
             db, telefone=corpo.telefone, tipo=tipo, conteudo=conteudo,
             texto=(corpo.guardar or corpo.texto) if corpo.tipo in ("text", "botoes", "lista", "formulario")
             else (corpo.filename or corpo.guardar or corpo.texto),
-            origem=corpo.origem)
+            origem=corpo.origem, idempotencia=corpo.idempotencia)
     except svc_envio.EnvioIndisponivel as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     except ValueError as exc:
