@@ -805,6 +805,31 @@ logs de acessos de cada pessoa". O plano inteiro está no documento "Plano Casa 
   recebe `/nova-senha#t=…` no portal: 30 minutos, uma vez só, só o hash no banco, fora do Log do bot e da cópia do
   gateway. Pelo e-mail, só com remetente (`GS_SMTP_*`; ainda não há caixa do GS).
 
+### Central de notificações (10/12/2026)
+
+Plano e decisões: `docs/planos/2026-12-10-central-de-notificacoes.md`. Avisos por horário (o 1º: "Status das usinas",
+08:00/12:00/15:00/17:00 de Brasília), em `services/central/` + `api/v1/empresa_central.py` + oem-gs › Central de
+notificações (`painel/src/features/empresa/Central.tsx`).
+
+- **Tudo é dado e versão:** o gatilho só aponta a versão atual (`gs_central_versoes`, imutável); toda mudança pede
+  motivo e vai à auditoria por empresa com hash encadeado. No Postgres, triggers recusam UPDATE/DELETE/TRUNCATE em
+  versões, auditoria e tentativas (migração `b7c9d1e3f5a7`; prova em `tests/test_central_postgres.py`, roda com
+  `GS_PG_TESTE_URL` apontando um Postgres LOCAL). Nada nasce por migração: o gatilho nasce pela tela, DESLIGADO.
+- **Canais são linhas** de `gs_central_canais` (Telegram, WhatsApp, e-mail, SMS, push) com liga/desliga e motivo; só
+  o Telegram nasce ligado. O adm liga (`PUT /api/painel/central/canais/{chave}`). Cada destinatário escolhe um ou
+  vários. Sem `chat_id`, canal desligado ou sem token = envio `sem_canal` visível, nunca entrega fingida.
+- **Telegram:** token em `GS_TELEGRAM_BOT_TOKEN` (do cofre, item proposto `telegram-gestaosolar-bot`), nunca em log
+  ou tela; vínculo por `t.me/<bot>?start=<código>` de uso único lido por `getUpdates` (offset no banco). Teste só
+  contra servidor falso (`GS_TELEGRAM_API_URL`). E-mail: Mailcow `sistema@gestao.solar` pelas `GS_SMTP_*` (cofre
+  `email-sistema-gestao.solar`).
+- **Não perde nem duplica:** única (gatilho, horário, destinatário, canal), reivindicação atômica com arrendamento,
+  tentativa `iniciada`/`desfecho`; queda no meio = `incerto` (WhatsApp repete com a chave de idempotência do gateway,
+  `wa_mensagens.idempotencia`). Atraso até o teto (60 min) sai UMA vez "atrasou"; além, `perdido` com motivo.
+- **O texto** cobre todas as usinas ativas do GS no escopo (sem meuWatt = linha "sem monitoramento"), com a hora de
+  cada dado; velho = "sem dado desde"; origem `central` em `trava_de_horario.PROATIVAS`.
+- **Editar é `central.editar`** (`gs_central_permissoes`, guarda `exige_permissao_empresa`), concedida só pelo
+  administrador em adm-gs › Empresas › a pessoa; ver é de todo gerente. Interruptor: `GS_CENTRAL_DESLIGADA=1`.
+
 ### Nada de "chips" para selecionar opção
 
 Regra herdada do meuPlano e válida aqui: filtro, tipo, categoria, status — tudo é lista

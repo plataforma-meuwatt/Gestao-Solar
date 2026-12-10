@@ -48,7 +48,14 @@ no ar. **Decisão: tabelas novas (prefixo `gs_central_`), reaproveitando as FUN�
 leituras, `registrar_status`) e a volta de 1 min. As regras do bot seguem como estão; a tela da central mostra um
 atalho para Automações (unificar as duas fica como pergunta, §12).
 
-## 2. Canais (decisão a confirmar com o Renan)
+## 2. Canais
+
+> **Decidido pelo Renan em 10/12/2026 (substitui o texto abaixo, que fica como registro):** os canais são
+> enviadores plugáveis DEFINIDOS EM DADO (`gs_central_canais`: Telegram, WhatsApp/Meta, e-mail, SMS e push, cada um
+> com liga/desliga e o motivo de estar indisponível). Cada destinatário escolhe UM ou VÁRIOS canais no gatilho. **Só
+> o Telegram nasce habilitado**; os outros aparecem "indisponível / desligado" com o motivo até o Renan ligar
+> (adm-gs, `PUT /api/painel/central/canais/{chave}`). **Nenhum modelo da Meta é criado.** Ver §16 para o que foi
+> construído e as pendências de cada canal.
 
 - **Não existe bot de Telegram no GS** (nem `@Gestaosolar_bot` em nenhum repositório). O bot do GS é o **WhatsApp**
   (`whatsapp/`, gateway). Canais propostos: **WhatsApp** e **push do aplicativo** (`services/push.enviar`,
@@ -376,7 +383,14 @@ o gatilho de TESTE.
 7. **Dado velho:** usina com coletor parado (ou slug de teste sem dado) → ⚪ "sem dado desde".
 8. **Permissão:** gerente sem `central.editar` vê e não salva (403 com a frase); conceder no adm-gs → salva; a
    auditoria mostra quem concedeu.
-9. Só depois: Renan confirma pela tela o "Kevin" e adiciona as duas contas; liga com motivo.
+9. Só depois: Renan escolhe pela tela os destinatários **`renan.marquezini` e `kewyn`** (o "Kevin" é o Kewyn, login
+   `kewyn`), cada um com o canal Telegram, gera o link "Ligar o Telegram" de cada um, e liga com motivo. Nenhum id de
+   produção está em migração: o gatilho nasce pela tela, desligado.
+10. **Telegram contra servidor falso:** `GS_TELEGRAM_API_URL=http://127.0.0.1:<porta>` apontando para um servidor
+    HTTP local (o de `tests/test_central_motor.py::Telegram` serve), `GS_TELEGRAM_BOT_TOKEN` qualquer; gerar o link,
+    injetar o `/start <código>` no `getUpdates` falso, conferir o `chat_id` e o envio; nunca a API real.
+11. **Usinas:** a tela mostra "N usina(s) aguardam confirmação…" lendo `gs_usinas_a_confirmar` sem decisão (contagem
+    na hora de cada leitura da tela; some quando a fila esvazia) com o link para oem-gs › Usinas.
 
 ## 11. Fora desta entrega (desenho preparado)
 
@@ -429,7 +443,14 @@ Nada de gatilho criado por migração: o primeiro nasce pela tela, desligado.
 ## 15. Critérios de avaliação do revisor (cada um 0–10)
 
 - **(a)** Não perde nem duplica disparo, inclusive com reinício, deploy com dois processos e queda no meio do envio
-  (única + reivindicação atômica + idempotência + `incerto`).
+  (única + reivindicação atômica + idempotência + `incerto`); **cobre todas as usinas do GS** (ativas no escopo, com
+  ou sem meuWatt: a sem monitoramento numa linha) **e avisa as pendentes** de confirmação na tela.
+- **(a2)** Canais plugáveis em dado: Telegram, WhatsApp, e-mail, SMS e push na tabela, **só o Telegram habilitado**;
+  um ou vários por destinatário; canal desligado ou sem `chat_id` vira `sem_canal` visível, nunca entrega fingida;
+  token do bot só em variável (do cofre), fora de log e tela; teste só contra servidor HTTP falso local.
+- **(a3)** `bff/scripts/usinas_fora_do_gs.py` é só leitura (não confirma, não põe na fila, termina em rollback); e o
+  script de main `bff/scripts/confirmar_usinas_fora_do_gs.py` (commits `4b72fd7`, `7683dac` e `39e1a8c`, não mexido aqui) aplica as decisões
+  do Renan pela rota da tela, ensaio antes de `--aplicar`.
 - **(b)** Nada fixo em código (horários, destinatários, canais, modelo, nome do modelo da Meta, limites são dados) +
   versão imutável por alteração e auditoria append-only protegida no banco e detectável por hash.
 - **(c)** Horário em Brasília correto, atraso dentro do teto sai UMA vez marcado "atrasado", fora do teto vira
@@ -448,3 +469,93 @@ Nada de gatilho criado por migração: o primeiro nasce pela tela, desligado.
   normal, texto nunca cortado.
 - **(j)** Segurança operacional: segredos só no cofre (nenhum `.env` novo; `GS_CENTRAL_DESLIGADA` é interruptor, não
   segredo), gatilho nasce desligado, ninguém recebe antes da confirmação do Renan.
+
+## 16. Canais: o que foi construído e o que falta para ligar cada um
+
+| Canal | Estado ao nascer | Adaptador (`services/central/canais.py`) | O que falta para o Renan ligar |
+|---|---|---|---|
+| Telegram | **habilitado** | `sendMessage` (texto em partes por quebra de linha, até 4.096); vínculo por `https://t.me/<bot>?start=<código>` de uso único (30 min, só o hash no banco), lido por `getUpdates` na volta de 1 min (sem webhook; `offset` em `gs_central_canais.cursor`, trava `rodando_ate`); o `message_id` fica na tentativa | Pôr o token do `@Gestaosolar_bot` no cofre (**item proposto: `telegram-gestaosolar-bot`**) e dele na variável `GS_TELEGRAM_BOT_TOKEN` do Coolify (`gestaosolar-api`); opcional `GS_TELEGRAM_BOT_NOME=Gestaosolar_bot` (evita o `getMe`). Sem o token, cada envio fica "sem canal" com o motivo |
+| WhatsApp (Meta) | desligado | Na janela de 24 h, texto; fora, o modelo da versão (nome é dado), senão `adiado` até a pessoa falar; idempotente pelo gateway (`wa_mensagens.idempotencia`) | Ligar no adm-gs; para fora da janela, um modelo aprovado na Meta (**nenhum criado**, decisão do Renan) |
+| E-mail | desligado | SMTP do Mailcow, caixa `sistema@gestao.solar` (SSL na 465, STARTTLS nas outras) | Credencial no cofre, item **`email-sistema-gestao.solar`**, levada às variáveis `GS_SMTP_HOST`, `GS_SMTP_PORTA`, `GS_SMTP_USUARIO`, `GS_SMTP_SENHA`, `GS_SMTP_REMETENTE` do Coolify (as mesmas que o "esqueci a senha" já lê); ligar no adm-gs |
+| SMS | desligado | Pronto para plugar; hoje diz "não há provedor de SMS contratado" | Contratar o provedor e escrever o `enviar` dele |
+| Push (app) | desligado | `push.enviar` com `evento_em` | Ligar no adm-gs |
+
+Nada disso está em `.env` versionado. O token do Telegram nunca vai a log (filtro no logger do httpx), a erro gravado
+nem à tela; o teste confere (`test_o_token_do_bot_nao_aparece_em_log_nem_em_erro`). A chave de canal desligada que já
+estava num gatilho não trava a edição do resto (o envio dela fica "sem canal"); canal desligado NOVO é recusado.
+
+## 17. Usinas fora do GS
+
+**A mensagem cobre as usinas do GS** (`gs_plant_links` ativas, no escopo do gatilho e no recorte de cada
+destinatário). A usina sem meuWatt (só meuPlano) sai numa linha "⚪ Sem monitoramento no meuWatt: …". A que está só
+num produto e ainda não entrou no GS fica de fora — e a tela da Central diz quantas aguardam confirmação, com o link
+para a fila (oem-gs › Usinas, `GET /api/empresa/usinas/a-confirmar`). A contagem é lida da fila (`decisao` nula) a cada
+abertura da tela, sem cache: quando a fila esvaziar, a tela diz "0 usinas aguardam confirmação".
+
+**A regra (o Renan, main `39e1a8c`): o GS é a fonte única das usinas, com UMA exceção, o TermoVision.** As usinas
+do meuPlano e do meuWatt têm de existir no GS; as do TermoVision (inclusive as da Ineer) ficam só no TermoVision.
+Consequências:
+
+- **O job e o levantamento NÃO criam usina a partir do TermoVision.**
+- **O script de confirmação não liga usina do meuPlano a uma usina do GS que nasceu do TermoVision**: nesse caso ela
+  entra nova e marcada (possível duplicata), e o Renan decide.
+- **As usinas do GS que vieram do TermoVision são listadas só para leitura** (o `usinas_fora_do_gs.py` mostra os
+  mapas com `tv_codigo` e se estão fora do aplicativo); quem decide o que fazer com elas é o Renan.
+- **No Status das usinas, a usina do GS que só tem TermoVision não entra**: ela nasce `ativo=False`, e o filtro
+  (`motor.usinas_do_escopo`) exige ativa E com meuWatt ou meuPlano, então nem ligada à mão ela entra (teste
+  `test_usina_so_do_termovision_nao_entra_no_status`).
+
+**O que já existe para trazer usina nova ao GS (conferido no código):**
+
+- `POST /api/v1/interno/usinas` (`api/v1/interno_sistemas.py`): o sistema que cria a usina a registra no GS; sem
+  parecida, nasce nova (201); parecida (nome ou distância, `dados_da_usina.parecidas`) vai à fila "A confirmar" (202).
+  O TermoVision usa a mesma rota ("Enviar ao GS") e a usina dele nasce fora do aplicativo (`ativo=False`).
+- **A conferência diária** (`services/conferencia.conferir_todas`, chamada no laço do motor em `main.py`, uma vez por
+  dia e no deploy, só com `GS_MOTOR_MINUTOS > 0`): lê meuWatt e meuPlano com a conta de cada empresa e põe na fila
+  "A confirmar" o que não está no GS; grava o kWp do meuWatt. **Não cria usina**: toda usina achada por ela espera o
+  gerente, inclusive a que não parece nenhuma.
+
+**O que falta (PROPOSTA, não implementada aqui):**
+
+1. A conferência criar direto a usina do **meuPlano ou do meuWatt** que **não parece nenhuma** do GS, com a mesma
+   régua do `POST /interno/usinas` (lá isso já é assim); só a parecida esperaria o gerente. Hoje a fila cresce com
+   usinas óbvias. Parecida com uma usina do GS que nasceu do TermoVision não conta como "a mesma": vai à fila marcada.
+2. **Nada a partir do TermoVision:** a conferência não o lê e o job não cria usina dele (a exceção do Renan). O
+   registro que ele já faz (`POST /interno/usinas`, "Enviar ao GS", `ativo=False`) segue como está.
+3. A Central (ou o oem-gs) avisar quando a fila tiver pedido com mais de N dias.
+
+**Levantamento** (`bff/scripts/usinas_fora_do_gs.py`, SÓ LEITURA, rodado na srvclaude com
+`cofre com ".env Gestao Solar/Gestao-Solar/bff/.env" env PYTHONPATH=. venv/bin/python scripts/usinas_fora_do_gs.py`):
+por empresa, as usinas do meuWatt e do meuPlano sem vínculo no GS (nome, sistema, referência, a parecida) e a fila
+"A confirmar" de todos os sistemas; do TermoVision, só os mapas já enviados ao GS. Não confirma nada e termina em
+rollback (há teste). Não foi rodado nesta execução (sem acesso à produção daqui).
+
+**As 22 da fila já foram decididas pelo Renan.** Quem aplica é o script de main
+`bff/scripts/confirmar_usinas_fora_do_gs.py` (commits `4b72fd7`, `7683dac` e `39e1a8c`, com teste; esta branch não o
+altera),
+pela rota da tela: **18 usinas do meuPlano** (9 ligadas a usinas que já existem no GS e 9 novas, 3 delas marcadas
+"possível duplicata" na observação do histórico) e **4 do TermoVision dispensadas** — elas ficam só no TermoVision e
+viram "descartada", a mesma decisão do botão Descartar da tela. As usinas do GS que já existem com esses nomes não são
+tocadas. Roda
+pelo terminal Nuvem na srvclaude: **primeiro o ensaio** (sem argumento), conferir a saída, **depois `--aplicar`**.
+Depois de aplicado, a tela da Central deve mostrar 0 aguardando (o revisor confere, critério (a3)).
+
+## 18. Decisões provisórias da execução (10/12/2026)
+
+- **Destinatários:** `renan.marquezini` e `kewyn`, escolhidos pela tela; nenhum id de produção em migração; o gatilho
+  nasce desligado e sem destinatários.
+- **Unicidade por canal:** a única de `gs_central_envios` é (gatilho, horário, destinatário, **canal**): cada canal
+  escolhido é um envio com a sua história (um pode sair e o outro falhar).
+- **Falhou em todos os canais ≠ silêncio:** cada envio tem o seu estado; o sem canal aparece como `sem_canal`.
+- **Atraso:** folga de 2 min antes de "atrasou"; dois horários atrasados na mesma volta: só o mais recente dentro do
+  teto sai, os outros viram `perdido` com o motivo.
+- **Desligar** cancela só o `agendado` sem tentativa; o que está tentando, adiado ou incerto segue até o fim.
+- **Queda no meio:** Telegram, push e e-mail viram `incerto` (não repetem); WhatsApp repete com a mesma chave.
+- **Reenviar** (só falhou, sem canal ou incerto, dentro do teto) é uma tentativa a mais, com motivo na auditoria; o
+  incerto avisa que pode duplicar.
+- **Ligar/desligar canal** é do administrador da plataforma (vale para todas as empresas); grava quem e quando na linha
+  do canal (`atualizado_por_id`), não na auditoria da Central, que é por empresa.
+- **Leitura com o token da EMPRESA**, uma vez por horário para todos; cada destinatário vê só o recorte dele
+  (`usinas_do_bot`).
+- **Prévia e teste** pedem motivo e vão à auditoria; o teste não conta como o horário (`teste=true`).
+- **Telegram:** o link da própria pessoa qualquer gerente gera; o de outra pessoa, só quem edita a Central.
