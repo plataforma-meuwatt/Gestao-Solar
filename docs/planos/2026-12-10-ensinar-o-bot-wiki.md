@@ -435,7 +435,12 @@ Regra nova do dono para esta entrega: sem revisor e sem rodadas. Os critérios d
 testes automatizados, uma conferência real LOCAL e o push. Por isso as perguntas do §12 receberam a resposta mais
 conservadora, valendo até o Renan responder.
 
-**Decisões provisórias** (ainda sem resposta do Renan; o código segue cada uma):
+**Decisão confirmada pelo Renan (10/12/2026): "O CONHECIMENTO É DA EMPRESA"** (P10). A página ensinada pertence à
+EMPRESA (a empresa ativa de quem ensina, como `general_wiki.py:179-181`), não ao autor nem a todas as O&M; o autor
+fica só como autoria da versão.
+
+**Decisões provisórias** (ainda sem resposta do Renan; o código segue cada uma; P1 e P2 continuam assim até ele dizer
+o contrário):
 
 - **P1.** A prova vai só a quem mandou. Não há quiz nem segundo validador: o «Está certo» do autor valida.
 - **P2.** Dono de usina não ensina. A ferramenta `ensinar_bot` só existe para `gestor_empresa` e `tecnico`

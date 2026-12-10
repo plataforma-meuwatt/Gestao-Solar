@@ -622,6 +622,10 @@ Plano e decisões provisórias: `docs/planos/2026-12-10-ensinar-o-bot-wiki.md`, 
 …", "salva no wiki") chama `ensinar_bot` (`services/assistente_wiki.py`), que só a equipe da O&M tem (`PERFIS`); o
 dono de usina não ensina.
 
+- ✅ **O CONHECIMENTO É DA EMPRESA** (o Renan, 10/12/2026, decisão confirmada): a página ensinada é da empresa de quem
+  ensina, não do autor (ele fica como autoria da versão). Seguem PROVISÓRIAS até ele dizer o contrário: a prova vai só
+  a quem ensinou, e o dono de usina não ensina.
+
 - **A IA dá o título e a estrutura, e o CÓDIGO confere** (`fiel`): número, sigla e nome próprio da estrutura têm de
   estar no original. Se faltar algum, a estrutura é refeita uma vez; na segunda falha, grava só o original.
 - **A página nasce RASCUNHO** com o token PRÓPRIO da pessoa (`so_proprio`), levando o autor, o canal, a origem
