@@ -22,6 +22,10 @@ Rodar de dentro de `bff/`, com as variáveis do cofre (nada de .env na srvclaude
     cofre com ".env Gestao Solar/Gestao-Solar/bff/.env" env PYTHONPATH=. venv/bin/python \\
         scripts/confirmar_usinas_fora_do_gs.py --aplicar        # grava
 
+O ensaio mostra a ORIGEM de cada usina do GS que recebe um vínculo: a que veio do TermoVision (o Renan, 10/12/2026:
+"o TermoVision é a ÚNICA EXCEÇÃO… FICAM SÓ NO TERMOVISION") não recebe a usina do meuPlano, que entra NOVA, marcada
+"possível duplicata, revisar". No fim, só leitura, a lista das usinas JÁ no GS de origem ou vínculo TermoVision.
+
 `--gerente <login>` troca a conta em nome de quem a decisão é registrada (padrão: renan.marquezini).
 """
 
@@ -32,6 +36,7 @@ import sys
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -127,6 +132,53 @@ def _alvo(db: Session, empresa_id: int, nome: str) -> PlantLink:
     return achadas[0]
 
 
+@dataclass(frozen=True)
+class Origem:
+    texto: str              # para a pessoa ler: "TermoVision (criada em 12/11/2026 14:03)"
+    termovision: bool       # nasceu do TermoVision, ou só tem o TermoVision sem o histórico de criação
+    criada_em: datetime | None
+    tv_desde: datetime | None
+
+
+def origem(db: Session, link: PlantLink) -> Origem:
+    """De onde a usina do GS veio, pelo histórico dela (só leitura). A linha "criada" diz o sistema que pediu e o
+    vínculo com que nasceu ("Mapa no TermoVision: …" quando nasceu do TermoVision, inclusive pela fila, onde o sistema
+    gravado é "gs"). Sem a linha "criada" (usina de antes do histórico), a origem é desconhecida; se ela só tem o
+    TermoVision (nem meuWatt nem meuPlano), é tratada como do TermoVision: na dúvida, não se liga nada a ela."""
+    from app.models.plant import HistoricoDaUsina
+
+    linhas = db.scalars(select(HistoricoDaUsina).where(HistoricoDaUsina.plant_link_id == link.id)
+                        .order_by(HistoricoDaUsina.em, HistoricoDaUsina.id)).all()
+    criada = next((h for h in linhas if h.campo == "criada"), None)
+    tv = next((h for h in linhas if h.campo == "tv_codigo" and h.depois), None)
+    tv_desde = tv.em if tv else (criada.em if criada and (criada.depois or "").startswith(_TV) else None)
+    if criada is not None:
+        do_tv = criada.sistema == "termovision" or (criada.depois or "").startswith(_TV)
+        quem = "TermoVision" if do_tv else {"gs": "Gestão Solar", "meuwatt": "meuWatt", "meuplano": "meuPlano"}.get(
+            criada.sistema, criada.sistema)
+        return Origem(f"{quem} (criada em {_quando(criada.em)}: {criada.depois})", do_tv, criada.em, tv_desde)
+    so_tv = bool(link.tv_codigo) and not link.mw_plant_slug and link.mp_usina_id is None
+    return Origem("desconhecida (anterior ao histórico)" + ("; só tem o TermoVision" if so_tv else "")
+                  + (f"; ligada ao TermoVision {link.tv_codigo}" if link.tv_codigo else ""), so_tv, None, tv_desde)
+
+
+_TV = "Mapa no TermoVision"
+
+
+def _quando(em: datetime | None) -> str:
+    return em.strftime("%d/%m/%Y %H:%M") if em else "—"
+
+
+def usinas_do_termovision(db: Session) -> list[tuple[PlantLink, Origem]]:
+    """As usinas JÁ no GS que vieram do TermoVision ou estão ligadas a ele (só leitura: o Renan decide)."""
+    saida = []
+    for u in db.scalars(select(PlantLink).order_by(PlantLink.id)):
+        o = origem(db, u)
+        if o.termovision or u.tv_codigo:
+            saida.append((u, o))
+    return saida
+
+
 def aplicar_uma(db: Session, d: Decisao, gerente: User) -> str:
     """Aplica UMA decisão na sessão (a rota dá o commit dela). Devolve a frase do que aconteceu; levanta ValueError
     com o motivo quando a decisão não pode ser aplicada."""
@@ -150,6 +202,16 @@ def aplicar_uma(db: Session, d: Decisao, gerente: User) -> str:
         raise ValueError(f"o pedido é da empresa {p.empresa_id}, e {gerente.apelido} não é dela")
     gerente.empresa_da_sessao = p.empresa_id      # o que a guarda do oem-gs põe depois de conferir a empresa
     alvo = _alvo(db, p.empresa_id, d.alvo) if d.acao == "mesma" else None
+    de_onde = ""
+    if alvo is not None:
+        o = origem(db, alvo)
+        de_onde = f" [alvo #{alvo.id} {alvo.nome}, origem: {o.texto}]"
+        if o.termovision:
+            # o esclarecimento do Renan (10/12/2026): o TermoVision é de clientes avulsos e fica SÓ lá; usina do
+            # meuPlano não se liga a uma usina do GS que veio de lá: entra NOVA, marcada, e ele decide depois
+            d = Decisao(d.sistema, d.referencia, d.nome_la, "outra",
+                        nota=f"possível duplicata, revisar: {alvo.nome} (#{alvo.id}, de origem TermoVision; não ligada)")
+            alvo = None
     try:
         r = decidir_usina_a_confirmar(p.id, DecisaoIn(decisao=d.acao, gs=alvo.id if alvo else None), db, gerente)
     except HTTPException as e:
@@ -164,9 +226,9 @@ def aplicar_uma(db: Session, d: Decisao, gerente: User) -> str:
                              motivo=f"decisão de {QUEM} (scripts/confirmar_usinas_fora_do_gs.py)")
     db.commit()
     if d.acao == "mesma":
-        return f"LIGADA à usina do GS {link.nome} #{link.id}"
+        return f"LIGADA à usina do GS {link.nome} #{link.id}{de_onde}"
     return f"CRIADA no GS: {link.nome} #{link.id} ({'no aplicativo' if link.ativo else 'fora do aplicativo'})" + \
-        (f" — {d.nota}" if d.nota else "")
+        (f" — {d.nota}" if d.nota else "") + de_onde
 
 
 def rodar(fabrica: Callable[[], Session], aplicar: bool, login: str, saida=print) -> dict:
@@ -190,6 +252,17 @@ def rodar(fabrica: Callable[[], Session], aplicar: bool, login: str, saida=print
         saida(f"  {d.sistema:<11} {d.referencia:<9} {d.nome_la:<28} → {frase}")
     saida(f"Resumo: {contagem['feitas']} {'feitas' if aplicar else 'seriam feitas'}, {contagem['ja_decididas']} já "
           f"decididas, {contagem['recusadas']} não aplicáveis.")
+    db = fabrica()
+    try:
+        lista = usinas_do_termovision(db)
+        saida(f"\nUsinas JÁ no GS com origem ou vínculo TermoVision (só leitura; nada foi mudado nelas): {len(lista)}")
+        for u, o in lista:
+            saida(f"  #{u.id:<5} {u.nome:<32} origem: {o.texto}; TermoVision: {u.tv_codigo or '—'} desde "
+                  f"{_quando(o.tv_desde)}; meuWatt: {u.mw_plant_slug or '—'}; meuPlano: {u.mp_usina_id or '—'}; "
+                  f"{'no aplicativo' if u.ativo else 'fora do aplicativo'}")
+    finally:
+        db.rollback()
+        db.close()
     return contagem
 
 

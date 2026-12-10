@@ -34,6 +34,11 @@ def fabrica(monkeypatch):
     db.add_all([User(apelido="renan.marquezini", nome="Renan", perfil=Perfil.GESTOR_EMPRESA, empresa_id=e.id),
                 PlantLink(nome="Mairinque", empresa_id=e.id, mw_plant_slug="mairinque"),
                 PlantLink(nome="Bady Bassit 2", empresa_id=e.id, mp_usina_id=900)])
+    ineer = PlantLink(nome="Itatiba - Ineer", empresa_id=e.id, tv_codigo="n73tye3n", ativo=False)
+    db.add(ineer)
+    db.flush()
+    db.add(HistoricoDaUsina(plant_link_id=ineer.id, campo="criada", depois="Mapa no TermoVision: n73tye3n",
+                            sistema="gs", motivo="o gerente confirmou que é outra usina (pedido do TermoVision)"))
     db.add_all([
         UsinaAConfirmar(empresa_id=e.id, sistema="meuplano", referencia="2474", dados={"nome": "MAIRINQUE AREA 205"},
                         parecidas=[]),
@@ -43,11 +48,13 @@ def fabrica(monkeypatch):
                         dados={"nome": "BADY BASSIT 02 - AREA 319", "cidade": "Bady Bassit"}, parecidas=[]),
         UsinaAConfirmar(empresa_id=e.id, sistema="meuplano", referencia="2466", dados={"nome": "OUTRO NOME"},
                         parecidas=[]),
+        UsinaAConfirmar(empresa_id=e.id, sistema="meuplano", referencia="852", dados={"nome": "UFV Itatiba"},
+                        parecidas=[]),
     ])
     db.commit()
     db.close()
     monkeypatch.setattr(script, "DECISOES", [d for d in script.DECISOES
-                                             if d.referencia in {"2474", "khp6ynxr", "2468", "2466", "2469"}])
+                                             if d.referencia in {"2474", "khp6ynxr", "2468", "2466", "2469", "852"}])
     yield f
     Base.metadata.drop_all(engine)
 
@@ -74,12 +81,24 @@ def test_ensaio_nao_grava_e_diz_o_que_faria(fabrica):
     assert "CRIADA no GS: BADY BASSIT 02 - AREA 319" in texto and "possível duplicata de Bady Bassit 2" in texto
     assert "o pedido se chama 'OUTRO NOME'" in texto          # o nome que não confere não é aplicado
     assert "não há pedido na fila" in texto                   # 2469 não está nesta fila
-    assert c == {"feitas": 3, "ja_decididas": 0, "recusadas": 2}
+    # a Itatiba - Ineer do GS veio do TermoVision: a 852 do meuPlano não se liga a ela, entra nova e marcada
+    assert "CRIADA no GS: UFV Itatiba" in texto and "Itatiba - Ineer (#" in texto and "origem TermoVision" in texto
+    assert "origem: TermoVision (criada em" in texto
+    # a lista só leitura das usinas do GS de origem TermoVision
+    final = texto.split("Usinas JÁ no GS")[1]
+    assert "Itatiba - Ineer" in final and "Mairinque" not in final
+    assert c == {"feitas": 4, "ja_decididas": 0, "recusadas": 2}
 
 
 def test_aplicar_grava_pela_rota_e_rodar_de_novo_nao_duplica(fabrica):
     c = script.rodar(fabrica, True, "renan.marquezini", lambda _: None)
-    assert c["feitas"] == 3
+    assert c["feitas"] == 4
+    db0 = fabrica()
+    ineer = db0.scalar(select(PlantLink).where(PlantLink.nome == "Itatiba - Ineer"))
+    assert (ineer.mp_usina_id, ineer.tv_codigo, ineer.ativo) == (None, "n73tye3n", False)   # intocada
+    nova852 = db0.scalar(select(PlantLink).where(PlantLink.mp_usina_id == 852))
+    assert nova852.nome == "UFV Itatiba" and nova852.id != ineer.id
+    db0.close()
     pedidos, usinas, n_hist = _estado(fabrica)
     db = fabrica()
     mairinque = db.scalar(select(PlantLink).where(PlantLink.nome == "Mairinque"))
@@ -100,7 +119,7 @@ def test_aplicar_grava_pela_rota_e_rodar_de_novo_nao_duplica(fabrica):
 
     linhas = []
     c2 = script.rodar(fabrica, True, "renan.marquezini", linhas.append)
-    assert c2["feitas"] == 0 and c2["ja_decididas"] == 3
+    assert c2["feitas"] == 0 and c2["ja_decididas"] == 4
     assert _estado(fabrica) == (pedidos, usinas, n_hist)       # nada criado nem ligado de novo
 
 
