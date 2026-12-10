@@ -12,13 +12,13 @@ para o banco recusar a tentativa em vez de arrastar o resto.
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.security import exige_area, gerar_hash_senha
+from app.core.security import administrador_atual, exige_area, gerar_hash_senha
 from app.core.telefone import exibir as exibir_telefone
 from app.models.empresa import Empresa, MembroDaEmpresa
 from app.models.integracao import Integracao, Produto
@@ -176,6 +176,8 @@ class UsuarioDaEmpresaOut(BaseModel):
     minha: bool = False
     #: a verificação em duas etapas (R12): `ativa`, `a_cadastrar` (no próximo login) ou `nao_exigida`
     duas_etapas: str = "nao_exigida"
+    #: Edita a Central de notificações DESTA empresa (`central.editar`; só com `empresa_id` na listagem).
+    central_editar: bool = False
 
 
 def resumo_das_contas(
@@ -188,6 +190,8 @@ def resumo_das_contas(
     if not contas:
         return []
     ids = [c.id for c in contas]
+    from app.services.central import permissoes as central_permissoes
+    editam = central_permissoes.quem_tem(db, empresa_id) if empresa_id is not None else set()
     if nomes is None:
         nomes = {e.id: e.nome for e in db.scalars(select(Empresa)).all()}
     if membro is None:
@@ -250,6 +254,7 @@ def resumo_das_contas(
                 outras_empresas=[nomes[e] for e in todas if e != empresa_id and e in nomes],
                 minha=gestor.pessoa_id is not None and c.pessoa_id == gestor.pessoa_id,
                 duas_etapas=duas_etapas.situacao(c),
+                central_editar=c.id in editam,
             )
         )
     return saida
@@ -455,3 +460,79 @@ def tirar_usuario_da_empresa(
     from app.services import acessos
     acessos.mudou(db, conta, _gestor, [f"saiu da empresa {svc.por_id(db, empresa_id).nome}"], "adm-gs, empresas",
                   empresa_id=empresa_id)
+
+
+# ── a Central de notificações: quem edita, e os canais ──────────────────────
+
+
+class CentralPermissaoIn(BaseModel):
+    concedida: bool
+    motivo: str = Field(min_length=5, max_length=1000)
+
+
+@router.put("/empresas/{empresa_id}/usuarios/{usuario_id}/central", response_model=UsuarioDaEmpresaOut)
+def permissao_da_central(
+    empresa_id: int, usuario_id: int, body: CentralPermissaoIn, request: Request,
+    db: Session = Depends(get_db), admin: User = Depends(administrador_atual),
+) -> UsuarioDaEmpresaOut:
+    """Concede ou tira "Editar a Central de notificações" de uma conta DESTA empresa. Só o administrador da
+    plataforma: quem dá o poder não é quem o usa. Vai à auditoria da Central e ao Registro de acessos."""
+    from app.services.central import permissoes as central_permissoes
+
+    svc.por_id(db, empresa_id)
+    alvo = _conta_desta_empresa(db, empresa_id, usuario_id)
+    if body.concedida and not alvo.abre_empresa:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Só o gerente da O&M edita a Central de notificações.")
+    central_permissoes.definir(db, alvo, empresa_id, body.concedida, admin, body.motivo, request)
+    return resumo_das_contas(db, [alvo], admin, empresa_id)[0]
+
+
+class CanalOut(BaseModel):
+    chave: str
+    nome: str
+    habilitado: bool
+    motivo: str | None = None
+    configurado: bool
+
+
+class CanalIn(BaseModel):
+    habilitado: bool
+    #: Por que está desligado (a tela do gerente mostra). Ao ligar, pode vir vazio.
+    motivo: str | None = Field(default=None, max_length=500)
+
+
+def _canal_out(c) -> CanalOut:
+    from app.core.config import get_settings
+
+    s = get_settings()
+    configurado = {"telegram": bool(s.gs_telegram_bot_token), "email": bool(s.gs_smtp_host and s.gs_smtp_remetente),
+                   "sms": False}.get(c.chave, True)
+    return CanalOut(chave=c.chave, nome=c.nome, habilitado=c.habilitado, motivo=c.motivo, configurado=configurado)
+
+
+@router.get("/central/canais", response_model=list[CanalOut])
+def canais_da_central(db: Session = Depends(get_db), admin: User = Depends(administrador_atual)) -> list[CanalOut]:
+    from app.services.central import canais
+
+    return [_canal_out(c) for c in canais.todos(db).values()]
+
+
+@router.put("/central/canais/{chave}", response_model=CanalOut)
+def ligar_canal(chave: str, body: CanalIn, db: Session = Depends(get_db),
+                admin: User = Depends(administrador_atual)) -> CanalOut:
+    """Liga ou desliga um canal para TODAS as empresas (o Renan liga o WhatsApp, o e-mail, o push quando estiverem
+    prontos). Desligar pede o motivo, que a tela do gerente mostra."""
+    from datetime import UTC
+    from datetime import datetime as dt
+
+    from app.services.central import canais
+
+    c = canais.todos(db).get(chave)
+    if c is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Canal não encontrado.")
+    if not body.habilitado and not (body.motivo or "").strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Diga por que o canal fica desligado.")
+    c.habilitado, c.motivo = body.habilitado, (None if body.habilitado else body.motivo.strip())
+    c.atualizado_em, c.atualizado_por_id = dt.now(UTC), admin.id
+    db.commit()
+    return _canal_out(c)

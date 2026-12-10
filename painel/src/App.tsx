@@ -9,6 +9,7 @@ import { Empresas } from '@/features/empresas/Empresas'
 import { Entrada } from '@/features/entrada/Entrada'
 import { EntrarNoProduto } from '@/features/entrada/EntrarNoProduto'
 import { AutomacoesDaEmpresa } from '@/features/empresa/Automacoes'
+import { CentralDaEmpresa } from '@/features/empresa/Central'
 import { BotDaEmpresa } from '@/features/empresa/Bot'
 import { ConexoesDaEmpresa } from '@/features/empresa/Conexoes'
 import { VinculosDaEmpresa } from '@/features/empresa/Vinculos'
@@ -203,6 +204,14 @@ export function App() {
               element={
                 <SoEmpresa>
                   <AutomacoesDaEmpresa />
+                </SoEmpresa>
+              }
+            />
+            <Route
+              path="/minha-empresa/central"
+              element={
+                <SoEmpresa>
+                  <CentralDaEmpresa />
                 </SoEmpresa>
               }
             />

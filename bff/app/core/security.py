@@ -512,3 +512,25 @@ def exige_area(chave: str):
         return gestor
 
     return guarda
+
+
+def exige_permissao_empresa(chave: str):
+    """Guarda de uma permissão DENTRO da empresa (a Central de notificações: `services/central/permissoes`). Passa
+    pela guarda do gerente (sessão do oem-gs, empresa da SESSÃO) e confere a linha da permissão nessa empresa. Chave
+    fora do catálogo estoura na importação, como `exige_area`. 403 com a frase: a tela existe para todo gerente
+    (ver é livre), o que se protege é a edição."""
+    from app.services.central import permissoes
+
+    if chave not in permissoes.CHAVES:
+        raise ValueError(f"Permissão desconhecida da empresa: {chave!r}")
+
+    def guarda(usuario: User = Depends(gestor_empresa_atual), db: Session = Depends(get_db)) -> User:
+        from app.services import empresas
+
+        if not permissoes.pode(db, usuario, empresas.empresa_exigida(usuario), chave):
+            raise HTTPException(status.HTTP_403_FORBIDDEN,
+                                f"Seu acesso não inclui “{permissoes.CATALOGO[chave]}”. Peça ao administrador da "
+                                "plataforma (adm-gs › Empresas › a pessoa).")
+        return usuario
+
+    return guarda

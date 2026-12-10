@@ -697,7 +697,15 @@ export type UsuarioDaEmpresaAdmin = {
   minha: boolean
   /** A verificação em duas etapas: `desligada`, `ativa`, `a_cadastrar` ou `nao_exigida`. */
   duas_etapas?: string
+  /** Edita a Central de notificações desta empresa (concedido aqui, pelo administrador). */
+  central_editar?: boolean
 }
+
+/** Concede ou tira "Editar a Central de notificações" (só o administrador da plataforma; motivo obrigatório). */
+export const permissaoDaCentral = (empresaId: number, usuarioId: number, concedida: boolean, motivo: string) =>
+  api
+    .put<UsuarioDaEmpresaAdmin>(`/empresas/${empresaId}/usuarios/${usuarioId}/central`, { concedida, motivo })
+    .then((r) => r.data)
 
 export const usuariosDaEmpresaAdmin = (empresaId: number) =>
   api.get<UsuarioDaEmpresaAdmin[]>(`/empresas/${empresaId}/usuarios`).then((r) => r.data)
@@ -1501,3 +1509,122 @@ export const refazerDuasEtapas = (daEmpresa: boolean, conta: number) =>
   daEmpresa
     ? apiEmpresa.post(`/usuarios/${conta}/refazer-duas-etapas`).then(() => undefined)
     : api.post(`/contas/${conta}/refazer-duas-etapas`).then(() => undefined)
+
+
+/* ---------------------------------------------------------- Central de notificações (oem-gs) */
+
+export type ConfigDaCentral = {
+  nome: string
+  ligado: boolean
+  tipo: string
+  conteudo: string
+  horarios: string[]
+  dias: number[]
+  fuso: string
+  escopo: { todas?: boolean; menos?: number[]; usinas?: number[] }
+  destinatarios: { user_id: number; canais: string[] }[]
+  modelo: Record<string, unknown>
+  modelo_meta: Record<string, unknown> | null
+  parametros: Record<string, number>
+}
+
+export type GatilhoDaCentral = {
+  id: number
+  versao: number | null
+  config: ConfigDaCentral | null
+  quando: string | null
+  ligado: boolean
+  arquivado_em: string | null
+  proxima_em: string | null
+  ultima_volta_em: string | null
+  ultimo_erro: string | null
+  destinatarios_rotulo: { user_id: number; nome: string; canais: { chave: string; nome: string; desligado: boolean }[] }[]
+}
+
+export type EstadoDaCentral = {
+  pode_editar: boolean
+  motor: { ligado: boolean; ultima_volta: string | null; iniciado_em: string | null; agora: string; sem_tabelas: string | null }
+  gatilhos: GatilhoDaCentral[]
+  canais: { chave: string; nome: string; habilitado: boolean; motivo: string | null; situacao: string }[]
+  pessoas: {
+    id: number
+    nome: string
+    apelido: string
+    telegram: { ligado: boolean; nome: string | null; desde: string | null; rotulo: string; link_aguardando: boolean }
+  }[]
+  usinas: { id: number; nome: string; monitorada: boolean }[]
+  usinas_a_confirmar: number
+  usinas_a_confirmar_aviso: string | null
+  usinas_a_confirmar_link: string
+  modelo_blocos: { bloco: string; chaves: string[]; descricao: string }[]
+  modelo_padrao: Record<string, unknown>
+  parametros: { chave: string; padrao: number; minimo: number; maximo: number; rotulo: string }[]
+  rascunho: ConfigDaCentral
+  dias: string[]
+}
+
+export type EnvioDaCentral = {
+  id: number
+  agendado_para: string
+  destinatario: string
+  canal: string
+  estado: string
+  estado_rotulo: string
+  final: boolean
+  atrasado: boolean
+  atraso_min: number | null
+  teste: boolean
+  tentativas: number
+  erro: string | null
+  como_saiu: string | null
+  texto: string | null
+  entregue_em: string | null
+  lido_em: string | null
+  pode_reenviar: boolean
+  tentativas_detalhe: { n: number; fase: string; canal: string; em: string; resultado: string | null; erro: string | null }[]
+}
+
+export type VersaoDaCentral = {
+  numero: number
+  criada_em: string
+  criada_por: string
+  motivo: string
+  config: ConfigDaCentral
+  quando: string
+}
+
+export type AuditoriaDaCentral = {
+  integridade: { integra: boolean; linhas: number; quebra_id: number | null; motivo: string | null }
+  linhas: { id: number; em: string; acao: string; acao_rotulo: string; por: string | null; gatilho_id: number | null; motivo: string; diferencas: unknown }[]
+}
+
+export const estadoDaCentral = () => apiEmpresa.get<EstadoDaCentral>('/central').then((r) => r.data)
+export const criarGatilho = (config: ConfigDaCentral, motivo: string) =>
+  apiEmpresa.post<GatilhoDaCentral>('/central/gatilhos', { config, motivo }).then((r) => r.data)
+export const salvarGatilho = (id: number, config: ConfigDaCentral, motivo: string, base: number | null) =>
+  apiEmpresa.put<GatilhoDaCentral>(`/central/gatilhos/${id}`, { config, motivo, base }).then((r) => r.data)
+export const arquivarGatilho = (id: number, motivo: string) =>
+  apiEmpresa.post(`/central/gatilhos/${id}/arquivar`, { motivo }).then((r) => r.data)
+export const versoesDoGatilho = (id: number) =>
+  apiEmpresa.get<VersaoDaCentral[]>(`/central/gatilhos/${id}/versoes`).then((r) => r.data)
+export const enviosDoGatilho = (id: number) =>
+  apiEmpresa.get<EnvioDaCentral[]>(`/central/gatilhos/${id}/envios`).then((r) => r.data)
+export const previaDoGatilho = (id: number, user_id: number, motivo: string) =>
+  apiEmpresa
+    .post<{ texto: string | null; aviso?: string }>(`/central/gatilhos/${id}/previa`, { user_id, motivo })
+    .then((r) => r.data)
+export const testarGatilho = (id: number, user_id: number, canal: string, motivo: string) =>
+  apiEmpresa
+    .post<{ estado_rotulo: string; erro: string | null; texto: string | null }>(`/central/gatilhos/${id}/testar`, {
+      user_id,
+      canal,
+      motivo,
+    })
+    .then((r) => r.data)
+export const reenviarEnvio = (id: number, motivo: string) =>
+  apiEmpresa.post<{ estado_rotulo: string; erro: string | null }>(`/central/envios/${id}/reenviar`, { motivo }).then((r) => r.data)
+export const auditoriaDaCentral = () => apiEmpresa.get<AuditoriaDaCentral>('/central/auditoria').then((r) => r.data)
+export const linkDoTelegram = (userId: number) =>
+  apiEmpresa.post<{ link: string; vale_ate: string }>(`/central/telegram/${userId}/link`).then((r) => r.data)
+export const desligarTelegram = (userId: number) =>
+  apiEmpresa.delete(`/central/telegram/${userId}`).then((r) => r.data)

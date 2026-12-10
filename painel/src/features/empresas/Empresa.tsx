@@ -18,6 +18,7 @@ import {
   criarUsuarioDaEmpresa,
   editarEmpresa,
   editarUsuarioDaEmpresa,
+  permissaoDaCentral,
   logDoBot,
   obterEmpresa,
   porUsuarioNaEmpresa,
@@ -195,6 +196,11 @@ function LinhaDoUsuario({
     mutationFn: () => tirarUsuarioDaEmpresa(empresa.id, usuario.id),
     onSuccess: atualizar,
   })
+  const central = useMutation({
+    mutationFn: (dados: { concedida: boolean; motivo: string }) =>
+      permissaoDaCentral(empresa.id, usuario.id, dados.concedida, dados.motivo),
+    onSuccess: atualizar,
+  })
 
   // Quem é de OUTRA empresa e também desta: a conta é cuidada por lá.
   const daqui = usuario.cuidada_por === null
@@ -247,6 +253,22 @@ function LinhaDoUsuario({
               Ficha
             </Link>
           ) : null}
+          {usuario.perfil === 'gestor_empresa' ? (
+            <button
+              className="btn-fantasma"
+              disabled={central.isPending}
+              title="Editar a Central de notificações desta empresa"
+              onClick={() => {
+                const concedida = !usuario.central_editar
+                const motivo = window.prompt(
+                  `${concedida ? 'Deixar' : 'Tirar de'} ${usuario.nome} ${concedida ? 'editar' : 'a edição d'}a Central de notificações. Motivo:`,
+                )
+                if (motivo && motivo.trim().length >= 5) central.mutate({ concedida, motivo: motivo.trim() })
+              }}
+            >
+              {usuario.central_editar ? 'Central: edita' : 'Central: só vê'}
+            </button>
+          ) : null}
           <button className="btn-fantasma" onClick={() => setSenhaAberta((v) => !v)}>
             Senha
           </button>
@@ -283,6 +305,7 @@ function LinhaDoUsuario({
       {pronto ? <p className="text-xs text-ok mt-2">{pronto}</p> : null}
       {editar.error ? <Erro className="mt-2">{mensagemDeErro(editar.error)}</Erro> : null}
       {tirar.error ? <Erro className="mt-2">{mensagemDeErro(tirar.error)}</Erro> : null}
+      {central.error ? <Erro className="mt-2">{mensagemDeErro(central.error)}</Erro> : null}
     </div>
   )
 }

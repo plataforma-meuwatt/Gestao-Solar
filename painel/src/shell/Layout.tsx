@@ -33,6 +33,7 @@ import {
   Sun,
   UsersRound,
   Workflow,
+  BellRing,
   X,
   type LucideIcon,
   History,
@@ -139,6 +140,8 @@ const MENU_EMPRESA: ItemMenu[] = [
   // As regras e lembretes que as pessoas criaram pelo bot: o gerente liga, pausa, põe em ensaio e apaga (26/11/2026).
   // Só aqui: a plataforma terá a dela.
   { para: '/minha-empresa/automacoes', rotulo: 'Automações', icone: Workflow },
+  // Os avisos por horário (o "Status das usinas"): ver é de todo gerente; editar, de quem o adm-gs deixou (10/12/2026).
+  { para: '/minha-empresa/central', rotulo: 'Central de notificações', icone: BellRing },
   // Quem da empresa entrou, onde e de onde: a auditoria dos acessos (24/11/2026).
   { para: '/minha-empresa/acessos', rotulo: 'Registro de acessos', icone: History },
   // As contas da empresa nos produtos. Fica por último porque é configuração, não o dia

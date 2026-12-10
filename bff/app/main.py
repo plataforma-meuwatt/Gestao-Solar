@@ -43,6 +43,7 @@ from app.api.v1 import (
     documents,
     empresa,
     empresa_automacoes,
+    empresa_central,
     empresa_dispositivos,
     empresa_fichas,
     energia,
@@ -343,6 +344,7 @@ app.include_router(interno_whatsapp.router)
 app.include_router(interno_meuguarda.router)
 app.include_router(empresa.router)
 app.include_router(empresa_automacoes.router)
+app.include_router(empresa_central.router)
 app.include_router(empresa_dispositivos.router)
 app.include_router(plants.router)
 app.include_router(paradas.router)
