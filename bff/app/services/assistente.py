@@ -2246,6 +2246,12 @@ async def _atender(evento: dict) -> None:
         except Exception:                                  # noqa: BLE001 — nunca cala o turno
             log.warning("assistente: não entregou os avisos que esperavam", exc_info=True)
             db.rollback()
+        try:                                               # idem, a Central de notificações (o canal WhatsApp)
+            from app.services.central import motor as central
+            await central.entregar_adiadas(db, user)
+        except Exception:                                  # noqa: BLE001 — nunca cala o turno
+            log.warning("assistente: não entregou os avisos da Central que esperavam", exc_info=True)
+            db.rollback()
         tarefa = asyncio.create_task(_digitando_enquanto(evento.get("wamid"), fim))
         conv = db.scalar(select(ConversaWhatsapp).where(ConversaWhatsapp.telefone == user.telefone))
         if conv is None:

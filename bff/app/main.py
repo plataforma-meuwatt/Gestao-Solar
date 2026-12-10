@@ -217,6 +217,27 @@ async def _rodar_automacoes_de_minuto_em_minuto() -> None:
         await asyncio.sleep(automacoes.VOLTA_S)
 
 
+async def _rodar_central_de_minuto_em_minuto() -> None:
+    """A Central de notificações: uma volta por minuto (o Telegram, materializar, enviar), com a trava de cada gatilho
+    e de cada envio no banco (`services/central/motor.py`): dois processos (o deploy) não mandam o mesmo duas vezes."""
+    from datetime import UTC, datetime
+
+    from app.core.db import SessionLocal
+    from app.services.central import motor as central
+
+    central.INICIADO_EM = datetime.now(UTC)
+    await asyncio.sleep(_FOLEGO_DO_BOOT_S)
+    while True:
+        try:
+            with SessionLocal() as db:
+                await central.rodar_tique(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            _log.exception("central: a volta falhou; a próxima continua agendada")
+        await asyncio.sleep(central.VOLTA_S)
+
+
 @asynccontextmanager
 async def _ciclo_de_vida(_app: FastAPI):
     """As sessões com os upstreams vivem enquanto o processo vive (keep-alive, ver
@@ -228,6 +249,8 @@ async def _ciclo_de_vida(_app: FastAPI):
         tarefas.append(asyncio.create_task(_rodar_motor_de_tempos_em_tempos(settings.gs_motor_minutos)))
         if not settings.gs_automacoes_desligadas:
             tarefas.append(asyncio.create_task(_rodar_automacoes_de_minuto_em_minuto()))
+        if not settings.gs_central_desligada:
+            tarefas.append(asyncio.create_task(_rodar_central_de_minuto_em_minuto()))
     yield
     for tarefa in tarefas:
         tarefa.cancel()

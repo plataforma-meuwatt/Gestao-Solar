@@ -99,6 +99,13 @@ def receber_status(corpo: StatusIn, db: Session = Depends(get_db)) -> dict[str, 
         corpo.status,
         erro=(corpo.erro_detalhe or corpo.erro_codigo),
     )
+    try:                                                   # o envio da Central anda junto (entregue, lido)
+        from app.services.central import motor as central
+        if casou:
+            central.status_da_meta(db, corpo.wamid, corpo.status)
+    except Exception:                                      # noqa: BLE001 — o status do log já foi gravado
+        log.warning("whatsapp status: a Central não acompanhou o wamid %s", corpo.wamid, exc_info=True)
+        db.rollback()
     log.info("whatsapp status: wamid=%s status=%s casou=%s", corpo.wamid, corpo.status, casou)
     return {"ok": True, "atualizou": casou}
 
