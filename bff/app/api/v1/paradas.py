@@ -299,4 +299,6 @@ async def ler_do_detector(cliente, plant_id: int, saida: ParadasOut) -> list[dic
     _consolidar(saida, [p for p, _ in dentro], "detector")
     saida.aviso = " ".join(avisos) or None
     # Quantos inversores tem o skid (o detector conta): o diagnóstico separa "o skid inteiro parou" de "parte dele".
-    return [{**linha, "inversores_no_skid": frota.get(linha.get("transformer_name"))} for _, linha in dentro]
+    # E até quando o detector analisou: a parada aberta nessa hora segue parada nessa hora (lição 4 do livro do bot).
+    return [{**linha, "inversores_no_skid": frota.get(linha.get("transformer_name")),
+             "detector_ate": run.get("window_end")} for _, linha in dentro]

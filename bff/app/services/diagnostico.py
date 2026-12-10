@@ -114,12 +114,22 @@ class Achado:
     #: Quando o estado sem começo (relé mudo, fase zerada) passou a valer: a última leitura válida do relé mudo, a
     #: leitura que viu a fase zerada. Junto com `desde`, é a hora do EVENTO da trava de horário.
     observado_em: datetime | None = None
+    #: A matriz do meuWatt julgou TODAS as unidades desta parada como parada (kind "parada"), e o que ela concluiu
+    #: do relé de cada uma (lição 4 do livro do bot).
+    confirmada: bool = False
+    reles_da_matriz: list[str | None] = field(default_factory=list)
+    #: Até quando o detector analisou (a parada aberta nessa hora seguia parada nessa hora).
+    detector_ate: datetime | None = None
+    #: A parada AINDA aberta, confirmada pela matriz e com o detector fresco: a hora em que ela segue parada. É a
+    #: hora do evento da trava (lição 4): o que segue parado AGORA é notícia, não mensagem do passado.
+    confirmado_em: datetime | None = None
 
     @property
     def evento_em(self) -> datetime | None:
         """A hora do EVENTO que o aviso conta (o trip, o começo da parada, ou quando o estado sem começo passou a
-        valer), para a trava de horário (`services/trava_de_horario.py`): sem ela, ou com mais de 1 h, o aviso não sai."""
-        return self.desde or self.observado_em
+        valer), para a trava de horário (`services/trava_de_horario.py`): sem ela, ou com mais de 1 h, o aviso não sai.
+        A parada que segue aberta e confirmada agora conta da confirmação (lição 4: Ibitinga, 09/12/2026)."""
+        return self.confirmado_em or self.desde or self.observado_em
 
     @property
     def chave(self) -> str:
@@ -280,6 +290,9 @@ async def _vereditos(mw, paradas: list[dict]) -> dict[tuple, dict | None]:
             logger.warning("diagnostico: a verificação do meuWatt falhou em %s (%s)", u, type(e).__name__)
             return None
         veredito = {k: v.get(k) for k in ("row", "result", "kind")}
+        # O que a matriz concluiu do RELÉ (lição 4): "na"/"sem_corrente"/"coerente" = ela já pesou o relé e ele não
+        # mostra o skid gerando; com isso o relé sozinho não desmente a parada.
+        veredito["rele"] = ((v.get("checks") or {}).get("rele") or {}).get("res")
         if veredito["kind"] not in KINDS:                  # a forma mudou lá: não cala parada nenhuma
             logger.warning("diagnostico: veredito sem kind conhecido em %s: %r", u, veredito["kind"])
             return None
@@ -300,6 +313,15 @@ def _verificacao(ps: list[dict], vereditos: dict[tuple, dict | None]) -> str:
         return "Verificação do meuWatt indisponível agora: avisado sem conferir se foi nuvem ou falha de leitura."
     ditos = sorted({f"{v['result']} (linha {v['row']} do mapa)" for v in vs})
     return "Verificação do meuWatt: " + "; ".join(ditos) + "."
+
+
+def _da_matriz(ps: list[dict], vereditos: dict[tuple, dict | None]) -> dict:
+    """O que a matriz e o detector dizem da parada, para a trava (lição 4): confirmada por ela, o relé no veredito
+    dela e até quando o detector analisou."""
+    vs = [vereditos.get(_unidade(p)) for p in ps]
+    ates = [t for p in ps if (t := _quando(p.get("detector_ate")))]
+    return {"confirmada": bool(vs) and all(v is not None and v.get("kind") == "parada" for v in vs),
+            "reles_da_matriz": [v.get("rele") if v else None for v in vs], "detector_ate": min(ates) if ates else None}
 
 
 def _da_reserva(r: dict, evidencia_ok: bool, agora: datetime) -> dict:
@@ -403,7 +425,7 @@ def _sem_trip(usina: str, juntos: list[tuple[str, list[dict]]], cegos: dict[str,
                   _titulo_sem_trip(ps, inteiros, parciais, nao_ligou), "alta", usina, skids, _inicio(ps),
                   fim, causa, provas + [_verificacao(ps, vereditos)], fazer,
                   quando=_quando_da_parada(_inicio(ps), resolvidas, nao_ligou), de_parada=True,
-                  todo_o_skid=bool(inteiros) and not parciais,
+                  todo_o_skid=bool(inteiros) and not parciais, **_da_matriz(ps, vereditos),
                   inversores=sorted({str(p.get("slot_label")) for p in ps}, key=lambda n: (len(n), n)))
 
 
@@ -470,7 +492,12 @@ def _desmentido(a: "Achado", gera: dict[str, float], vivos: dict[str, tuple[str,
     """A leitura de agora que desmente o que o aviso afirma. O skid inteiro sem energia: o relé dele medindo ou qualquer
     inversor dele entregando. Só uns inversores parados: esses mesmos entregando (os outros gerando é o normal)."""
     provas = []
-    if a.todo_o_skid:
+    # Lição 4 (Ibitinga, 09/12/2026): o RL-01 "mediu" ~360 kW a tarde toda com os 4 inversores em 0 W e o medidor da
+    # fronteira em zero; a matriz deu R0 com o relé "N/A" e o relé sozinho calou o aviso. A matriz já pesou o relé:
+    # parada confirmada por ela, com o relé que ela não leu como gerando, só o INVERSOR entregando desmente.
+    rele_vale = not (a.confirmada and a.reles_da_matriz
+                     and all(r in ("na", "sem_corrente", "coerente") for r in a.reles_da_matriz))
+    if a.todo_o_skid and rele_vale:
         provas += [f"o relé do {s} mede {_n(gera[s])} kW agora" for s in a.skids if s in gera]
         no_skid = [(n, v) for n, v in vivos.items() if v[0] in a.skids]
     else:
@@ -613,6 +640,9 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                 a.inversores += distintos
                 a.evidencias += [parada_txt] + ([prova] if prova not in a.evidencias else [])
                 a.desde = min(a.desde, inicio)
+                m = _da_matriz(ps, vereditos)
+                a.confirmada, a.reles_da_matriz = a.confirmada and m["confirmada"], a.reles_da_matriz + m["reles_da_matriz"]
+                a.detector_ate = min(filter(None, [a.detector_ate, m["detector_ate"]]), default=None)
                 continue
             rede = _da_rede(item, principal["quando"], por_rele)
             contexto = sorted({e["funcao"] for e in antes[:-1] if e["item"] is not item})
@@ -625,7 +655,7 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                        fim, causa, [parada_txt, prova], list(item.fazer), item.religar_remoto,
                        quando=f"trip {principal['funcao']} às {_h(principal['quando'])}; "
                               + _quando_da_parada(inicio, resolvidas, nao_ligou), de_parada=True,
-                       todo_o_skid=True, inversores=list(distintos))
+                       todo_o_skid=True, inversores=list(distintos), **_da_matriz(ps, vereditos))
             causas[chave] = a
             achados.append(a)
         elif reais := [p for p in ps if p.get("cause") != "communication_failure"]:
@@ -722,6 +752,11 @@ async def diagnosticar(mw, usina: dict, paradas: list[dict], agora: datetime | N
                         + (f", relé lido às {_h(max(lidos))}" if lidos else ""))
         if a.resolvido_em is None and a.codigo not in _DIZEM_PARADO:
             a.contradito = _desmentido(a, gera, vivos)
+        # Lição 4: a parada ainda aberta, confirmada pela matriz, com o detector fresco segue parada AGORA.
+        if a.de_parada and a.resolvido_em is None and a.confirmada and a.detector_ate \
+                and agora - a.detector_ate <= FRESCO:
+            a.confirmado_em = a.detector_ate
+            a.fontes.append(f"detector conferido às {_h(a.detector_ate)}")
     return sorted(achados, key=lambda a: (_ORDEM.get(a.gravidade, 9), a.resolvido_em is not None))
 
 

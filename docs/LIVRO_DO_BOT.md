@@ -128,3 +128,28 @@ flowchart TD
 regra 3 do `diagnostico.py` (`_gerou_depois`).
 **Teste:** `bff/tests/test_trava_de_horario.py` (o pôr do sol de 02/12, o desligamento de madrugada e as duas
 camadas; tirar a trava de qualquer ponto reprova um teste).
+
+## Lição 4 · Parada confirmada não se cala pelo relé sozinho, e o que segue parado é notícia de agora (10/12/2026)
+
+> "Como é possível o cliente ter recebido notificação de usina parada de Ibitinga pelo PV Operation e nós não?"
+> "Ache a causa raiz e torne impossível esse bloqueio, foi falha grande." (Renan)
+
+**O caso.** Ibitinga, 09/12 14:20: os 4 inversores do TR-01 em "Shutdown - abnormal", 0 W, e o medidor da fronteira
+(SSU) em zero a partir das 14h; a usina ficou parada até o dia seguinte. A matriz do meuWatt deu **R0** ("o próprio
+inversor registrou a falha"), com o relé "N/A". O RL-01, porém, "mediu" de 330 a 390 kW (15 A a 13,8 kV) até 16:05. O
+GS leu esse número como "o skid gera agora" e calou o aviso (a trava da lição 2); quando o relé parou de medir, a
+parada tinha mais de 1 h e a trava de horário (lição 3) a barrou para sempre. Saiu só o push do aplicativo (14:51).
+O cliente soube pela plataforma do inversor.
+
+**O que o sistema faz.**
+- A matriz do meuWatt já pesa o relé (R1: o relé com corrente = falha de comunicação, não parada). Parada que ela
+  CONFIRMOU, com o relé que ela leu como "N/A", "sem corrente" ou "coerente", não é desmentida pelo relé sozinho:
+  só o INVERSOR entregando energia (ou o helper lendo Grid-On) desmente. Sem o que a matriz concluiu do relé, a trava de
+  02/12 segue igual.
+- A parada ainda aberta, confirmada pela matriz e com o detector analisado nos últimos 20 min, segue parada AGORA: a
+  hora do evento da trava é a dessa conferência, e a mensagem diz desde quando está parada e "detector conferido às
+  HH:MM". A que já voltou conta do começo, como antes. Um aviso por evento continua valendo.
+
+**Regra:** `diagnostico._desmentido` (`rele_vale`), `diagnostico._da_matriz`, `Achado.confirmado_em`/`evento_em`, e o
+`detector_ate` de `paradas.ler_do_detector`.
+**Teste:** `bff/tests/test_nunca_dado_velho.py` (`test_licao_4_*`).

@@ -54,6 +54,7 @@ class _MeuWatt:
         self.reles: list[dict] = []
         self.trips: dict[int, list[dict]] = {}
         self.historico: dict[int, list[tuple[datetime, float]]] = {}
+        self.checks: dict = {}                              # o que a matriz conferiu (a lição 4 lê o relé dela)
 
     async def intraday_rele(self, slug, dia):
         """O histórico de 5 min de cada relé (`charts/intraday/relay`), em hora de Brasília: {relé: [(instante, kW)]}."""
@@ -69,7 +70,8 @@ class _MeuWatt:
         return {"events": self.trips.get(rele, [])}
 
     async def verificacao_da_parada(self, plant_id, grupo=None, linha=None):
-        return {"row": "R0", "result": "Parada: o próprio inversor registrou a falha", "kind": "parada"}
+        return {"row": "R0", "result": "Parada: o próprio inversor registrou a falha", "kind": "parada",
+                "checks": self.checks}
 
 
 @pytest.fixture
@@ -300,3 +302,48 @@ async def test_o_rele_lendo_zero_com_os_inversores_do_skid_gerando_nao_e_desarma
     [a] = achados
     assert a.titulo == "skid DESARMADO agora" and a.contradito.startswith("4 inversor(es) do skid entregando 66 kW")
     assert a.para_ia()["titulo"].endswith("(DESMENTIDO pela leitura de agora)") and a.para_ia()["fazer"] == []
+
+
+async def test_licao_4_ibitinga_o_rele_sozinho_nao_cala_a_parada_que_a_matriz_confirmou(varredura):
+    """Ibitinga, 09/12/2026 14:20: os 4 inversores do TR-01 em "Shutdown - abnormal", 0 W, o medidor da fronteira em
+    zero, e o RL-01 "medindo" ~360 kW a tarde toda. A matriz do meuWatt deu R0 com o relé "N/A"; o relé sozinho
+    desmentiu a parada, nada saiu no WhatsApp e o cliente soube pela plataforma do inversor. "Foi falha grande"."""
+    agora = datetime.now(UTC)
+    t0 = agora - timedelta(minutes=20)
+    mw, est = varredura.mw, varredura.estado
+    mw.reles = [_rele(1, "TR-01", 120.0, agora - timedelta(minutes=2))]
+    est["paradas"] = [{**_parada("TR-01", f"Inv {i}", t0, None), "detector_ate": _z(agora - timedelta(minutes=1))}
+                      for i in range(1, 5)]
+    # Sem o que a matriz concluiu do relé, a trava de 02/12 segue valendo: o relé medindo desmente (Porto Ferreira).
+    assert await varredura.rodar() == []
+    # A matriz pesou o relé e não o leu como gerando: o aviso SAI.
+    mw.checks = {"rele": {"res": "na"}}
+    [texto] = await varredura.rodar()
+    assert "TR-01" in texto and "skid inteiro parado" in texto
+
+
+async def test_licao_4_parada_que_segue_confirmada_nao_e_mensagem_do_passado(varredura):
+    """A trava de horário contava do começo da parada: o aviso segurado na 1ª hora nunca mais saía, com a usina parada
+    até a noite. A parada ainda aberta, confirmada pela matriz e com o detector fresco, é notícia de agora."""
+    from app.services import trava_de_horario
+
+    agora = datetime.now(UTC)
+    t0 = agora - timedelta(hours=7)
+    varredura.mw.reles = [_rele(1, "TR-01", 0.0, agora - timedelta(minutes=2))]
+    paradas = [_parada("TR-01", f"Inv {i}", t0, None) for i in range(1, 5)]
+    usina = {"slug": "ibitinga", "nome": "Ibitinga"}
+
+    async def trava(ate):
+        for p in paradas:
+            p["detector_ate"] = _z(ate) if ate else None
+        [a] = await diagnostico.diagnosticar(varredura.mw, usina, paradas, agora=agora)
+        return a, trava_de_horario.motivo(a.evento_em, agora)
+
+    assert (await trava(None))[1]                           # sem o detector: segue barrada (lição 3)
+    assert (await trava(agora - timedelta(minutes=30)))[1]  # detector parado há 30 min: não prova o agora
+    a, motivo = await trava(agora - timedelta(minutes=1))
+    assert motivo is None and a.desde == t0                 # sai, e diz desde quando
+    assert f"parado desde {diagnostico._h(t0)}, ainda parado" in a.texto() and "detector conferido às" in a.texto()
+    resolvida = [{**p, "resolved_at": _z(agora - timedelta(minutes=5))} for p in paradas]
+    [r] = await diagnostico.diagnosticar(varredura.mw, usina, resolvida, agora=agora)
+    assert trava_de_horario.motivo(r.evento_em, agora)      # a que já voltou conta do começo, como antes
