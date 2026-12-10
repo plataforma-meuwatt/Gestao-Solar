@@ -69,7 +69,8 @@ def test_ensaio_nao_grava_e_diz_o_que_faria(fabrica):
     assert _estado(fabrica) == antes
     texto = "\n".join(linhas)
     assert "ENSAIO" in texto
-    assert "LIGADA à usina do GS Mairinque" in texto          # o meuPlano e o TermoVision na mesma usina
+    assert "LIGADA à usina do GS Mairinque" in texto
+    assert "DISPENSADA (fica só no termovision" in texto      # a do TermoVision não entra no GS
     assert "CRIADA no GS: BADY BASSIT 02 - AREA 319" in texto and "possível duplicata de Bady Bassit 2" in texto
     assert "o pedido se chama 'OUTRO NOME'" in texto          # o nome que não confere não é aplicado
     assert "não há pedido na fila" in texto                   # 2469 não está nesta fila
@@ -82,7 +83,11 @@ def test_aplicar_grava_pela_rota_e_rodar_de_novo_nao_duplica(fabrica):
     pedidos, usinas, n_hist = _estado(fabrica)
     db = fabrica()
     mairinque = db.scalar(select(PlantLink).where(PlantLink.nome == "Mairinque"))
-    assert (mairinque.mp_usina_id, mairinque.tv_codigo) == (2474, "khp6ynxr")
+    assert (mairinque.mp_usina_id, mairinque.tv_codigo) == (2474, None)   # a do TermoVision não foi ligada
+    tv = db.scalar(select(UsinaAConfirmar).where(UsinaAConfirmar.referencia == "khp6ynxr"))
+    assert tv.decisao == "descartada" and tv.usina_id is None
+    assert db.query(HistoricoDaUsina).filter(HistoricoDaUsina.plant_link_id == mairinque.id,
+                                             HistoricoDaUsina.campo == "observacao").count() == 1
     nova = db.scalar(select(PlantLink).where(PlantLink.mp_usina_id == 2468))
     assert nova is not None and nova.nome == "BADY BASSIT 02 - AREA 319"
     renan = db.scalar(select(User).where(User.apelido == "renan.marquezini"))

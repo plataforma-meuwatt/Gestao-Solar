@@ -6,7 +6,8 @@ banco de produção (terminal Nuvem); a decisão é dele, e este script só a ap
 Pelo MESMO caminho da tela da fila (oem-gs › Usinas › a confirmar): cada decisão chama a própria rota
 `api/v1/empresa.decidir_usina_a_confirmar`, com a conta do gerente que decidiu, então valem as mesmas travas (o pedido
 já decidido, a usina de lá já ligada, a do GS já ligada a outra desse sistema, outra empresa) e a mesma trilha (o
-`decidido_por` do pedido e o histórico da usina). Depois de cada decisão APLICADA, uma linha `observacao` no histórico
+`decidido_por` do pedido e o histórico da usina). As 4 do TermoVision são DISPENSADAS ("descartada", o
+botão Descartar da tela): ficam só no TermoVision. Depois de cada decisão APLICADA, uma linha `observacao` no histórico
 da usina diz que veio do Renan pela Nuvem e, nas criadas, que é esporádica/micro e, quando for o caso, a possível
 duplicata. O modelo não tem campo de esporádica/micro nem de observação: fica no histórico, que é o registro da usina.
 
@@ -49,7 +50,7 @@ class Decisao:
     sistema: str            # como o pedido guarda: meuplano | termovision
     referencia: str         # o id de lá
     nome_la: str            # o nome que o Renan viu na lista (conferido contra o pedido)
-    acao: str               # mesma | outra
+    acao: str               # mesma | outra | descartar
     alvo: str | None = None  # mesma: o nome da usina do GS
     nota: str = ""           # outra: a observação (possível duplicata)
 
@@ -58,8 +59,8 @@ def _m(ref: str, nome: str, alvo: str) -> Decisao:
     return Decisao("meuplano", ref, nome, "mesma", alvo)
 
 
-def _t(ref: str, nome: str, alvo: str) -> Decisao:
-    return Decisao("termovision", ref, nome, "mesma", alvo)
+def _d(ref: str, nome: str) -> Decisao:
+    return Decisao("termovision", ref, nome, "descartar")
 
 
 def _n(ref: str, nome: str, nota: str = "") -> Decisao:
@@ -77,10 +78,6 @@ DECISOES: list[Decisao] = [
     _m("503", "UFV SÍTIO", "UFV Sitio Solis"),
     _m("504", "UFV ZEZE", "Zeze Vieira"),
     _m("852", "UFV Itatiba", "Itatiba - Ineer"),
-    _t("e5jkdbk0", "Bady 2 (Solarorto)", "Bady Bassit 2"),
-    _t("f9xbd32n", "Pântano Grande", "UFV PANTANO GRANDE"),
-    _t("khp6ynxr", "Mairinque 205", "Mairinque"),
-    _t("n73tye3n", "Itatiba - Ineer", "Itatiba - Ineer"),
     # CRIAR: usina nova no GS, sem parecida
     _n("2466", "ALUMINIO 177"),
     _n("2467", "BADY 01 AREA 318"),
@@ -92,6 +89,13 @@ DECISOES: list[Decisao] = [
     _n("2455", "UFV Monte Sião", "possível duplicata, revisar: Monte Sião 6 ou Monte Sião 7"),
     _n("2465", "UFV TIETÊ (DEMONSTRAÇÃO)", "possível duplicata, revisar: Tiete"),
     _n("454", "UFV Stuqui", "possível duplicata, revisar: Stuqui - UFV 1 - Loja ou Stuqui - UFV 4 - Elias"),
+    # DISPENSAR (correção do Renan, 10/12/2026): as 4 do TermoVision são excesso e ficam SÓ no TermoVision. Na fila
+    # vira a decisão "descartada" da tela (o botão Descartar): nada é criado nem ligado no GS, e as usinas do GS com
+    # esses nomes (Bady Bassit 2, UFV PANTANO GRANDE, Mairinque, Itatiba - Ineer) não são tocadas.
+    _d("e5jkdbk0", "Bady 2 (Solarorto)"),
+    _d("f9xbd32n", "Pântano Grande"),
+    _d("khp6ynxr", "Mairinque 205"),
+    _d("n73tye3n", "Itatiba - Ineer"),
 ]
 
 
@@ -150,6 +154,8 @@ def aplicar_uma(db: Session, d: Decisao, gerente: User) -> str:
         r = decidir_usina_a_confirmar(p.id, DecisaoIn(decisao=d.acao, gs=alvo.id if alvo else None), db, gerente)
     except HTTPException as e:
         raise ValueError(f"a rota recusou ({e.status_code}): {e.detail}") from None
+    if d.acao == "descartar":                    # sem usina no GS: a trilha é o decidido_por/decidido_em do pedido
+        return f"DISPENSADA (fica só no {d.sistema}; nada criado nem ligado no GS)"
     link = db.get(PlantLink, r["usina"]["id"])
     nota = f"Decisão de {QUEM} sobre a fila de confirmação ({d.sistema} {d.referencia} «{d.nome_la}»)"
     if d.acao == "outra":
