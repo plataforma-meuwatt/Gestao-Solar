@@ -816,8 +816,8 @@ notificações (`painel/src/features/empresa/Central.tsx`).
   versões, auditoria e tentativas (migração `b7c9d1e3f5a7`; prova em `tests/test_central_postgres.py`, roda com
   `GS_PG_TESTE_URL` apontando um Postgres LOCAL). Nada nasce por migração: o gatilho nasce pela tela, DESLIGADO.
 - **Canais são linhas** de `gs_central_canais` (Telegram, WhatsApp, e-mail, SMS, push) com liga/desliga e motivo; só
-  o Telegram nasce ligado. O adm liga (`PUT /api/painel/central/canais/{chave}`). Cada destinatário escolhe um ou
-  vários. Sem `chat_id`, canal desligado ou sem token = envio `sem_canal` visível, nunca entrega fingida.
+  o Telegram nasce ligado. O adm liga (`PUT /api/painel/central/canais/{chave}`, motivo nos dois sentidos, cada
+  mudança em `gs_central_canais_historico`, só de acréscimo). Cada destinatário escolhe um ou vários. Sem `chat_id`, canal desligado ou sem token = envio `sem_canal` visível, nunca entrega fingida.
 - **Telegram:** token em `GS_TELEGRAM_BOT_TOKEN` (do cofre, item proposto `telegram-gestaosolar-bot`), nunca em log
   ou tela; vínculo por `t.me/<bot>?start=<código>` de uso único lido por `getUpdates` (offset no banco). Teste só
   contra servidor falso (`GS_TELEGRAM_API_URL`). E-mail: Mailcow `sistema@gestao.solar` pelas `GS_SMTP_*` (cofre
@@ -825,6 +825,9 @@ notificações (`painel/src/features/empresa/Central.tsx`).
 - **Não perde nem duplica:** única (gatilho, horário, destinatário, canal), reivindicação atômica de UM envio por
   vez, na hora de processá-lo, com arrendamento de 2 min (`motor.TRAVA_ENVIO`; o teto mínimo é 10 min), tentativa `iniciada`/`desfecho`; queda no meio = `incerto` (WhatsApp repete com a chave de idempotência do gateway,
   `wa_mensagens.idempotencia`). Atraso até o teto (60 min) sai UMA vez "atrasou"; além, `perdido` com motivo.
+- **O texto nunca é cortado:** o motivo de falha é frase curta (`status_usinas._motivo`, sem URL), a lista de nomes sai
+  inteira e a mensagem longa é dividida entre linhas ou palavras (`canais._partes`); um teste varre os módulos da
+  Central atrás de fatia `[:N]` e reticências.
 - **O texto** cobre todas as usinas ativas do GS no escopo (sem meuWatt = linha "sem monitoramento"), com a hora de
   cada dado; velho = "sem dado desde"; origem `central` em `trava_de_horario.PROATIVAS`.
 - **Editar é `central.editar`** (`gs_central_permissoes`, guarda `exige_permissao_empresa`), concedida só pelo
