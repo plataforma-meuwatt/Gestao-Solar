@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     # sem deploy, como o `GS_2FA_DESLIGADA`. As regras ficam guardadas e voltam a rodar ao religar.
     gs_automacoes_desligadas: bool = False
 
+    # O interruptor da CENTRAL DE NOTIFICAÇÕES (`services/central/`, a volta de um minuto ao lado das automações):
+    # `1` desliga sem deploy. Não é segredo. Os gatilhos e os envios ficam guardados; ao religar, o horário que passou
+    # do teto vira `perdido` (registrado) e o mais recente dentro do teto sai uma vez, marcado "atrasou".
+    gs_central_desligada: bool = False
+
     # A sessão do painel do gestor é curta de propósito: é a tela que guarda as
     # credenciais de serviço dos dois upstreams.
     gs_painel_sessao_horas: int = 8
