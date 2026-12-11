@@ -483,3 +483,31 @@ async def test_meuplano_cai_com_a_pagina_aberta_e_o_novo_ensino_leva_o_que_esper
     d = json.loads(wiki.cripto.decifrar(db.query(EnsinoWiki).one().dados_cifrados))
     assert [r["nome"] for r in d["arquivos"]] == ["Drives RS-232.zip"]
     assert "https://exemplo.invalid/firmware" in d["links"] and not d.get("wiki_id")
+
+
+def _dados_do_ensino():
+    return {"args": {"titulo": "Programação da SKC", "conteudo": "1. Conecte o cabo RS-232."},
+            "original": "programação da SKC: conecte o cabo RS-232", "origem": "whatsapp:1"}
+
+
+async def test_pagina_que_ja_existe_e_atualizada_e_nao_criada_de_novo(db, cenario):
+    """O meuPlano (11/12/2026): o mesmo título na mesma usina = 409 com o nº; o bot criava a 108 igual à 107."""
+    p = _pessoa(db)
+    cenario.mp.paginas[107] = {"id": 107, "titulo": "Programação da SKC", "conteudo": "velho", "texto_original": "",
+                               "situacao": "rascunho", "classificacao": {}}
+    cenario.mp.falha = _erro(409, "Já existe a página «Programação da SKC» (nº 107): atualize ela (PATCH /wiki/general/107)")
+    saidas = await wiki.levar(db, p, p.telefone, cenario.mp, _dados_do_ensino())
+    assert ("alterar", 107) == cenario.mp.chamadas[-1][:2] and list(cenario.mp.paginas) == [107]
+    assert cenario.mp.paginas[107]["conteudo"] == "1. Conecte o cabo RS-232." and "não gravou" not in str(saidas)
+
+
+async def test_recusa_ao_reler_a_pagina_nao_vira_fora_do_ar(db, cenario):
+    """11/12/2026: um 400 do meuPlano ao reler a página virou "saiu do ar no meio do envio: faltam 0 anexo(s)"."""
+    p = _pessoa(db)
+
+    async def _recusa(wid):
+        raise _erro(400, "owner_type inválido: general")
+    cenario.mp.wiki_pagina = _recusa
+    texto = str(await wiki.levar(db, p, p.telefone, cenario.mp, _dados_do_ensino()))
+    assert "saiu do ar" not in texto and "faltam 0" not in texto and "owner_type inválido" in texto
+    assert db.query(EnsinoWiki).one().estado not in wiki.AGUARDANDO       # não fica tentando de novo um 4xx

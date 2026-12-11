@@ -78,6 +78,9 @@ GRANDE = (f"passa de {TETO_MB} MB, o máximo que eu baixo do WhatsApp. Mande o L
 
 
 def _fora_do_ar(n: int, pagina: str | None = None) -> str:
+    if pagina and not n:            # tudo entrou; só não deu para reler a página para montar a prova
+        return (f"⏳ A página «{pagina}» foi salva no meuPlano, mas ele não respondeu quando fui reler para a prova. "
+                "Tento de novo sozinho e mando a prova assim que ele responder.")
     if pagina:
         return (f"⏳ O meuPlano saiu do ar no meio do envio: faltam {n} anexo(s) da página «{pagina}». Guardei tudo e "
                 "mando assim que ele voltar, com a prova. Nada do que você mandou se perde.")
@@ -488,6 +491,15 @@ async def ensinar_bot(ctx, a: dict) -> dict:
     return {"ok": True, "nota": "O sistema mandou a resposta. Escreva no máximo uma linha."}
 
 
+def _ja_existe(ex: Exception) -> int | None:
+    """O 409 do meuPlano "Já existe a página «…» (nº N)": o N (a página a atualizar)."""
+    if isinstance(ex, httpx.HTTPStatusError) and ex.response.status_code == 409:
+        from app.services.integracoes import detalhe_do_upstream
+        m = re.search(r"n[ºo°]\s*(\d+)", str(detalhe_do_upstream(ex.response) or ""))
+        return int(m[1]) if m else None
+    return None
+
+
 def _transitorio(ex: Exception) -> bool:
     """O meuPlano (ou o gateway) fora do ar ou no meio de um deploy: tentar de novo resolve."""
     if isinstance(ex, httpx.HTTPStatusError):
@@ -510,7 +522,20 @@ async def levar(db, user, telefone: str, mp, dados: dict) -> list[dict]:
                  "nomes": a.get("nomes") or {}}
         try:
             pagina = await mp.wiki_ensinar(corpo)
-        except (httpx.HTTPError, whatsapp.GatewayIndisponivel) as ex:
+        except (httpx.HTTPError, whatsapp.GatewayIndisponivel) as e1:
+            erro, pagina = e1, None                       # `e1` some no fim do except: o erro segue em `erro`
+            if (n := _ja_existe(e1)) is not None:
+                # o meuPlano (11/12/2026): o mesmo título na mesma usina = 409 com o nº; atualiza a N (antes o bot
+                # criava a 108 igual à 107)
+                try:
+                    await mp.wiki_alterar(n, {"titulo": a["titulo"], "conteudo": a["conteudo"],
+                                              "texto_original": dados["original"], "canal": "whatsapp",
+                                              "motivo": "ensinado_de_novo"})
+                    pagina = {"id": n, "titulo": a["titulo"]}
+                except (httpx.HTTPError, whatsapp.GatewayIndisponivel) as e2:
+                    erro = e2
+        if pagina is None:
+            ex = erro
             if _transitorio(ex):
                 return _aguardar(db, user, telefone, dados, primeira=True)
             if isinstance(ex, httpx.HTTPStatusError) and ex.response.status_code == 403:
@@ -529,13 +554,20 @@ async def levar(db, user, telefone: str, mp, dados: dict) -> list[dict]:
         dados["aviso_mascarado"] = pagina.get("aviso_mascarado")
     falhas, faltam, faltam_links, _ = await _subir(mp, dados["wiki_id"], telefone, dados.get("arquivos") or [],
                                                    dados.get("links") or [])
-    dados["falhas"] = [*(dados.get("falhas") or []), *falhas]
+    dados["falhas"] = list(dict.fromkeys([*(dados.get("falhas") or []), *falhas]))   # cada volta repetia as recusas
     dados["arquivos"], dados["links"] = faltam, faltam_links
     if faltam or faltam_links:
         return _aguardar(db, user, telefone, dados, primeira="tentativas" not in dados)
     try:
         relida = await mp.wiki_pagina(dados["wiki_id"])
-    except (httpx.HTTPError, whatsapp.GatewayIndisponivel):
+    except (httpx.HTTPError, whatsapp.GatewayIndisponivel) as ex:
+        if not _transitorio(ex):     # 4xx é recusa, não "fora do ar" (11/12/2026: um 400 de lá virou "saiu do ar")
+            _salvar(db, user, telefone, "validado", {k: v for k, v in dados.items()
+                                                     if k not in ("arquivos", "links", "tentativas", "proxima_em")},
+                    dados["wiki_id"])
+            motivo = str(detalhe_do_upstream(ex.response) if isinstance(ex, httpx.HTTPStatusError) else ex)
+            return [_msg(f"A página «{dados.get('titulo')}» foi salva no meuPlano (nº {dados['wiki_id']}), mas a "
+                         f"releitura para a prova foi recusada: {motivo}")]
         relida = None
     if relida is None:
         return _aguardar(db, user, telefone, dados, primeira="tentativas" not in dados)
