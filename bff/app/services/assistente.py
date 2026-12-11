@@ -1671,6 +1671,17 @@ def _do_pedido(historico: list[dict]) -> int:
     return n
 
 
+def _sem_fotos_de_antes(historico: list[dict], entrada: dict) -> None:
+    """A marca nova de foto conta TODAS as recebidas: as marcas de foto de antes, no mesmo pedido, saem. O caso (Renan,
+    11/12/2026, diário de Pantano Grande): «[📷 2 foto(s)…]» e depois «[📷 12 foto(s) e 2 vídeo(s)…]» do mesmo álbum;
+    a IA somou, inventou "2 fotos recebidas antes" e pediu um Sim a mais."""
+    if not str(entrada.get("content") or "").startswith("[📷 "):
+        return
+    n = _do_pedido(historico)
+    historico[len(historico) - n:] = [m for m in historico[len(historico) - n:]
+                                      if not str(m.get("content") or "").startswith("[📷 ")]
+
+
 def _empresa_fora(db: Session, user: User) -> str | None:
     """"Desligar a empresa" para o bot também — o adm promete que "param de entrar na hora".
     Conta sem empresa não é atendida: ninguém responde por ela (avaliação de 24/10/2026)."""
@@ -2327,6 +2338,7 @@ async def _atender(evento: dict) -> None:
         historico, revelados, digitados = _ler_conversa(conv)
         conhecidos = valores = [*revelados, *digitados]
         entrada = {"role": "user", "content": seguro}      # o que vai ao log (a senha já trocada)
+        _sem_fotos_de_antes(historico, entrada)
         historico.append(entrada)
         # A SENHA DE ATUAÇÃO é conferida aqui, antes de qualquer modelo: a IA nunca a vê nem
         # confirma nada. Tratada como senha, a mensagem sai do histórico, do log e do gateway;

@@ -566,3 +566,16 @@ def test_o_apelido_aprendido_casa_e_a_legenda_que_nao_casou_vira_apelido():
     assert fotos.apelido_novo("foto do relé do trafo", alvos) == "relé do trafo"
     assert fotos.apelido_novo("UC3", alvos) is None                           # já casa: não é apelido novo
     assert fotos.apelido_novo("foto tirada depois de apertar tudo", alvos) is None
+
+
+def test_marca_nova_de_foto_tira_as_de_antes_do_mesmo_pedido():
+    """Diário de Pantano Grande (11/12/2026): «2 fotos» + «12 fotos e 2 vídeos» do mesmo álbum viraram 2 fotos a mais."""
+    from app.services.assistente import _sem_fotos_de_antes
+    h = [{"role": "user", "content": "[📷 2 foto(s) recebida(s), ainda não anexada(s)]"},
+         {"role": "assistant", "content": "ok"},
+         {"role": "user", "content": "[📷 2 foto(s) recebida(s), ainda não anexada(s)]"},
+         {"role": "user", "content": "outra coisa"}]
+    _sem_fotos_de_antes(h, {"role": "user", "content": "[📷 12 foto(s) e 2 vídeo(s) recebido(s), ainda não anexado(s)]"})
+    assert [m["content"] for m in h] == ["[📷 2 foto(s) recebida(s), ainda não anexada(s)]", "ok", "outra coisa"]
+    _sem_fotos_de_antes(h, {"role": "user", "content": "texto"})       # texto não mexe em nada
+    assert len(h) == 3
